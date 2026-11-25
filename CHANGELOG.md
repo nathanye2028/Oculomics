@@ -2,6 +2,14 @@
 
 All notable changes to this project. Dates are ISO; results referenced are in REPORT.md.
 
+## [Unreleased] — 2026-11-19 Cross-fitted retinal age clock  (branch `disease/retinal-age`)
+
+- `train_retinal_age.py --fold K --n-folds 5 --fold-seed 42` (`split_by_patient_fold`): fold K of a fixed patient-grouped partition stratified on (age bin, healthy) replaces the 70/10/20 split, for the primary, mixed-in and auxiliary datasets alike. The per-fold bias correction is unchanged (fit on that fold's healthy val rows). The JSON records `fold`, `n_folds`, `fold_seed`; the predictions CSV a `fold` column.
+- `pool_age_folds.py`: each condition's TEST folds pooled, so every patient is scored once by a clock that never saw them; refuses missing folds, mixed fold seeds or a patient in two folds; prints pooled MAE and the gap-on-age slope before / after correction; writes `predictions_oof_<cond>.csv` (the `--age-gap` input of vessel_associations.py on `disease/systemic-oculomics`).
+- `run_retinal_age.sh`: `FOLDS` / `FOLD_LIST` / `FOLD_SEED` (every arm as `<cond>_fold<k>_seed<s>`, then pooled; TEACHER/KD refused with folds), `PY`, `GPU`.
+- `pool_age_folds.py` without `--seeds` pools every complete seed and skips the others. It exits 3 when no seed is complete yet, and `run_retinal_age.sh` tells that apart from a real error.
+- Tests: `tests/test_age_folds.py`.
+
 ## [Unreleased] — 2026-09-06 GCG attention maps
 
 - `save_gcg_maps.py`: saves the attention maps every GCG gate produces (spatial map + channel vector per gated skip) as `.npz`, labelled overlay panels, per-gate PNGs and an on-lesion vs off-lesion `gate_stats.csv`; whole-image or tiled (stitched like the prediction); segmentation or classifier checkpoints; refuses `--no-gcg` checkpoints.

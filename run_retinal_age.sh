@@ -75,6 +75,14 @@ usage: B=<BRSET root> M=<mBRSET root> [KNOB=value ...] bash run_retinal_age.sh [
     MEDIUM_STUDENT backbone for that arm       (default timm:mobilenetv4_conv_medium.e500_r256_in1k)
     GCG            baseline | attention | cbam | se = also train ctrl/gcg pairs on GCG_STUDENT (default "")
     GCG_STUDENT    trunk for the GCG pair, must carry the gate (default mobilenetv3_small)
+  cross-fitting
+    FOLDS          e.g. 5: every arm runs as <cond>_fold<k>_seed<s> on a fixed patient-grouped
+                   K-fold partition; pool_age_folds.py then pools each condition's TEST folds,
+                   so every patient's age comes from a clock that never saw them  (default "")
+    FOLD_LIST      the folds THIS invocation runs, to share them across GPUs (default: all)
+    FOLD_SEED      seed of the fold partition (default 42)
+    PY             python (default .venv/bin/python; in a worktree pass ~/Oculomics/.venv/bin/python)
+    GPU            CUDA_VISIBLE_DEVICES for this invocation (default: unchanged)
   outputs
     OUT            results JSONs + summary + pooled predictions   (default exp_retinal_age)
     CK             checkpoints + per-run predictions CSVs         (default ck_retinal_age)
@@ -97,6 +105,10 @@ example
     # v4: mixed-domain + ODIR-5K auxiliary + the v3 levers + the Medium student, one job per 12 GB GPU
     B=... M=... O=kaggle:andrewmvd/ocular-disease-recognition-odir5k MIX=1 AUX=1 SIZE=512 HEAD=ldl TTA=1 \
       AGE_BALANCE=1 MEDIUM=1 EXTRA="--ema-decay 0.999" OUT=exp_retinal_age_v4 CK=ck_retinal_age_v4 bash run_retinal_age.sh 0 1 2
+    # the clock of record (v5 medium_mix), cross-fitted over 5 folds, one seed, folds split across GPUs
+    GPU=0 FOLDS=5 FOLD_LIST="0 1 2" B=... M=... MIX=1 MEDIUM=1 SKIP_STUDENT=1 SIZE=512 HEAD=ldl TTA=1 AGE_BALANCE=1 \
+      EXTRA="--ema-decay 0.999" OUT=exp_retinal_age_cf CK=ck_retinal_age_cf bash run_retinal_age.sh 0
+    GPU=1 FOLDS=5 FOLD_LIST="3 4" ...same...
 USAGE
 }
 for a in "$@"; do case "$a" in -h|--help) usage; exit 0;; esac; done
@@ -148,9 +160,24 @@ LOSS=${LOSS:-l1}
 WORKERS=${WORKERS:-5}
 AMP=${AMP:-}
 EXTRA=${EXTRA:-}
-PY=.venv/bin/python
+PY=${PY:-.venv/bin/python}
+FOLDS=${FOLDS:-}
+FOLD_SEED=${FOLD_SEED:-42}
+if [ -n "${GPU:-}" ]; then export CUDA_VISIBLE_DEVICES=$GPU; fi
 
-SEEDS=("$@"); [ ${#SEEDS[@]} -eq 0 ] && SEEDS=(0 1 2)
+SEEDS=("$@")
+if [ ${#SEEDS[@]} -eq 0 ]; then
+  if [ -n "$FOLDS" ]; then SEEDS=(0); else SEEDS=(0 1 2); fi
+fi
+if [ -n "$FOLDS" ]; then
+  FOLD_LIST=${FOLD_LIST:-$(seq 0 $((FOLDS - 1)) | tr '\n' ' ')}
+  for k in $FOLD_LIST; do
+    [ "$k" -ge 0 ] && [ "$k" -lt "$FOLDS" ] || { echo "[fatal] fold $k is outside 0..$((FOLDS - 1))"; exit 1; }
+  done
+  # a teacher is per fold, and the KD arm looks for teacher<TAG>_seed<s>.pt: not wired for folds
+  [ -z "$TEACHER" ] || { echo "[fatal] TEACHER/KD is not supported with FOLDS"; exit 1; }
+  echo "[info] $FOLDS-fold cross-fitting (fold seed $FOLD_SEED): this invocation runs folds $FOLD_LIST"
+fi
 mkdir -p "$OUT" "$CK"
 [ -d "$B" ] || { echo "[fatal] BRSET root not found: $B"; exit 1; }
 [ -d "$M" ] || { echo "[fatal] mBRSET root not found: $M"; exit 1; }
@@ -197,7 +224,19 @@ if [ "$CEILING" = 1 ]; then
     || { echo "[fatal] ceiling cohort pre-flight failed (see above); nothing trained"; exit 1; }
 fi
 
-run() {  # run <name> <flags...>
+run() {  # run <name> <flags...>  (with FOLDS: one run per fold, <cond>_fold<k>_seed<s>)
+  local name=$1; shift
+  if [ -n "$FOLDS" ]; then
+    local k
+    for k in $FOLD_LIST; do
+      run_one "${name%_seed*}_fold${k}_seed${name##*_seed}" "$@" --fold "$k" --n-folds "$FOLDS" --fold-seed "$FOLD_SEED"
+    done
+  else
+    run_one "$name" "$@"
+  fi
+}
+
+run_one() {  # run_one <name> <flags...>
   local name=$1; shift
   if [ -f "$OUT/$name.json" ]; then echo "[skip] $name (exists)"; return 0; fi
   echo; echo "=== $name   $(date) ==="
@@ -234,6 +273,17 @@ for s in "${SEEDS[@]}"; do
     run "ceiling${TAG}_seed$s" --seed "$s" --backbone "$STUDENT" "${CEIL[@]}"
   fi
 done
+
+if [ -n "$FOLDS" ]; then
+  echo; echo "=== pooled out of fold   $(date) ==="
+  for c in $(ls "$OUT" | sed -n 's/^\(.*\)_fold0_seed[0-9]*\.json$/\1/p' | sort -u); do
+    rc=0; $PY pool_age_folds.py --dir "$OUT" --cond "$c" || rc=$?
+    if [ "$rc" = 3 ]; then echo "[info] $c: not every fold is finished yet (the other GPU?); rerun when it is"
+    elif [ "$rc" != 0 ]; then echo "[error] pool_age_folds.py failed for $c (exit $rc, see above)"; fi
+  done
+  echo "done=$(date)  ->  $OUT/predictions_oof_<cond>.csv (vessel_associations.py --age-gap on the systemic branch)"
+  exit 0
+fi
 
 echo; echo "=== summary   $(date) ==="
 $PY summarize_retinal_age.py --dir "$OUT"

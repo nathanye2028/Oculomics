@@ -346,6 +346,40 @@ def split_by_patient(df: pd.DataFrame, seed: int, val_frac: float = 0.10,
     return pd.Series(split, index=df.index, name="split")
 
 
+
+def split_by_patient_fold(df: pd.DataFrame, fold: int, n_folds: int = 5, seed: int = 42,
+                          val_frac: float = 0.10) -> pd.Series:
+    """Fold ``fold`` of a patient-grouped ``n_folds``-fold partition stratified on
+    (age bin, healthy), as 'train' | 'val' | 'test' aligned with ``df``.
+
+    test = that fold's patients; val = ``val_frac`` of all patients from the other
+    folds; train = the rest (dataset.fold_split's design). ``seed`` fixes the
+    partition, so folds 0 .. n_folds-1 test every patient exactly once: pooled,
+    every patient's predicted age comes from a clock that never trained on them,
+    and every non-healthy patient is scored by exactly one clock.
+    """
+    from sklearn.model_selection import StratifiedGroupKFold
+    if not 0 <= fold < n_folds:
+        raise ValueError(f"split_by_patient_fold: fold {fold} is outside 0..{n_folds - 1}")
+    if "patient" not in df.columns:
+        raise ValueError("split_by_patient_fold needs a 'patient' column")
+    y = age_bin(df["age"].to_numpy()) * 2 + df["healthy"].astype(int).to_numpy()
+    groups = df["patient"].to_numpy()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        folds = list(StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=seed)
+                     .split(df, y, groups))
+        tv_idx, test_idx = folds[fold]
+        rel_val = val_frac / (1.0 - 1.0 / n_folds)
+        n_v = max(2, int(round(1.0 / max(rel_val, 1e-6))))
+        tr_rel, val_rel = next(StratifiedGroupKFold(n_splits=n_v, shuffle=True, random_state=seed)
+                               .split(df.iloc[tv_idx], y[tv_idx], groups[tv_idx]))
+    split = np.empty(len(df), dtype=object)
+    split[test_idx] = "test"
+    split[tv_idx[tr_rel]] = "train"
+    split[tv_idx[val_rel]] = "val"
+    return pd.Series(split, index=df.index, name="split")
+
 # --------------------------------------------------------------------------- #
 # Metrics
 # --------------------------------------------------------------------------- #
@@ -731,7 +765,8 @@ class Domain:
     plus the never-trained non-healthy rows)."""
 
     def __init__(self, name: str, root: str, dataset: str, healthy: str, seed: int, image_ext: str,
-                 exclude_pathology: bool = False, min_age=None, max_age=None):
+                 exclude_pathology: bool = False, min_age=None, max_age=None,
+                 fold: Optional[int] = None, n_folds: int = 5, fold_seed: int = 42):
         from brset_dataset import load_any                      # noqa: E402
         src = load_any(root, dataset, image_ext=image_ext)
         self.name, self.root, self.dataset, self.healthy = name, root, dataset, healthy
@@ -742,7 +777,9 @@ class Domain:
         if self.cohort["healthy"].sum() == 0:
             raise SystemExit(f"[fatal] {dataset} @ {root}: no healthy images under --healthy {healthy}; "
                              f"run --inspect and check the exclusion reasons.")
-        self.cohort["split"] = split_by_patient(self.cohort, seed=seed)
+        # --fold: a fixed K-fold partition (fold_seed), independent of the training seed
+        self.cohort["split"] = (split_by_patient(self.cohort, seed=seed) if fold is None else
+                                split_by_patient_fold(self.cohort, fold, n_folds, seed=fold_seed))
         c = self.cohort
         self.tr = c[(c["split"] == "train") & c["healthy"]].reset_index(drop=True)
         self.va = c[(c["split"] == "val") & c["healthy"]].reset_index(drop=True)
@@ -815,6 +852,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Also drop patients with any BRSET ophthalmic flag (raw CSV).")
     p.add_argument("--min-age", type=float, default=None)
     p.add_argument("--max-age", type=float, default=None)
+    p.add_argument("--fold", type=int, default=None,
+                   help="Cross-fitting: fold K of a fixed patient-grouped K-fold partition (--n-folds, "
+                        "--fold-seed) replaces the seed-derived 70/10/20 split. Run folds 0..K-1 and pool "
+                        "them with pool_age_folds.py: every patient's predicted age then comes from a "
+                        "clock that never saw them (bias correction fit per fold on its healthy val rows).")
+    p.add_argument("--n-folds", type=int, default=5)
+    p.add_argument("--fold-seed", type=int, default=42,
+                   help="Seed of the fold partition, fixed across folds and training seeds.")
     p.add_argument("--inspect", action="store_true",
                    help="Print the cohort / split report and exit without touching images.")
     # mixed-domain training
@@ -905,6 +950,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 
+def fold_kwargs(args) -> Dict[str, object]:
+    """--fold / --n-folds / --fold-seed for every Domain (primary, mixed-in, auxiliary):
+    each dataset's own patients are partitioned with the same fold index and seed."""
+    return {"fold": args.fold, "n_folds": args.n_folds, "fold_seed": args.fold_seed}
+
+
 def build_aux_domains(args, prim: "Domain", extra: Optional["Domain"]) -> List["Domain"]:
     """The ``--aux-train-root`` sets as Domains, in CLI order, each carrying ``.weight``.
 
@@ -939,7 +990,8 @@ def build_aux_domains(args, prim: "Domain", extra: Optional["Domain"]) -> List["
                              f"an auxiliary set only joins training, it is never scored as external "
                              f"(use --extra-train-root for the held-out mixed-in domain)")
         taken.add(real(r))
-        d = Domain(f"aux:{ds}", r, ds, h, args.seed, args.image_ext, min_age=args.min_age, max_age=args.max_age)
+        d = Domain(f"aux:{ds}", r, ds, h, args.seed, args.image_ext, min_age=args.min_age, max_age=args.max_age,
+                   **fold_kwargs(args))
         d.weight = float(w)
         print(d.report())
         print(f"[info] auxiliary training set: {ds} healthy={h} train/val rows join training (x{w}); "
@@ -958,13 +1010,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     held_out = bool(args.external_test_root and args.extra_train_root
                     and rp(args.external_test_root) == rp(args.extra_train_root))
 
+    if args.fold is not None and not 0 <= args.fold < args.n_folds:
+        raise SystemExit(f"[fatal] --fold {args.fold} is outside 0..{args.n_folds - 1}")
     prim = Domain("primary", args.root, args.dataset, args.healthy, args.seed, args.image_ext,
-                  exclude_pathology=args.exclude_pathology, min_age=args.min_age, max_age=args.max_age)
+                  exclude_pathology=args.exclude_pathology, min_age=args.min_age, max_age=args.max_age,
+                  **fold_kwargs(args))
     print(prim.report())
     extra = None
     if args.extra_train_root:
         extra = Domain("extra", args.extra_train_root, args.extra_train_dataset, args.extra_healthy,
-                       args.seed, args.image_ext, min_age=args.min_age, max_age=args.max_age)
+                       args.seed, args.image_ext, min_age=args.min_age, max_age=args.max_age,
+                       **fold_kwargs(args))
         print(extra.report())
         print(f"[info] mixed-domain training: {extra.dataset} healthy train/val rows join training; "
               f"its test partition + non-healthy rows are scored only")
@@ -1301,6 +1357,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 _print_recal(ext_name, "zero-shot" if not held_out else "held-out", er, er_by_dr, rinfo, th)
 
     result = {"task": TASK, "seed": args.seed, "backbone": args.backbone, "head": model.head_spec(),
+              "fold": args.fold, "n_folds": args.n_folds if args.fold is not None else None,
+              "fold_seed": args.fold_seed if args.fold is not None else None,
               "gcg": args.gcg,
               "tta": bool(args.tta), "phone_aug": bool(args.phone_aug),
               "train_dataset": args.dataset, "healthy": args.healthy,
@@ -1363,6 +1421,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             e = ext_frame.copy(); e["split"] = "external"; e["cohort"] = "external"
             frames.append(_pred_rows(e, ext_name))
         out = pd.concat(frames, ignore_index=True)
+        out["fold"] = args.fold if args.fold is not None else -1
         out.to_csv(result["predictions_csv"], index=False)
         print(f"[info] wrote {result['predictions_csv']} ({len(out)} rows)")
 
