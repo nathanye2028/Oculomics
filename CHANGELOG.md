@@ -2,6 +2,11 @@
 
 All notable changes to this project. Dates are ISO; results referenced are in REPORT.md.
 
+## [Unreleased] — 2026-11-28 Reach 2 on Slurm  (branch `disease/systemic-oculomics`)
+
+- `slurm/reach2.sh` (submitter, login node), `slurm/reach2_job.sbatch` (one step per job), `slurm/reach2_env.sh` (shared knobs). Cluster settings come from the untracked `~/Oculomics/slurm/settings.sh`. Steps: `tests`, `probe`, `cnn` (mBRSET and BRSET Canon CNN arrays, one task x fold per job, then `compare` with afterany), `age` (5 fold jobs in `~/oculomics-age`, then `age_pool` with afterok), `automorph` (stage + AutoMorph per dataset), `vessels`, `aireadi-inspect` / `aireadi`, `gpu|cpu <command>`, `status`. `all` wires them with dependencies. Age, AutoMorph and the vessel tests are refused until `vessel_prereg.json` is final, tracked and unedited. A second copy of a queued job is refused (`FORCE=1` overrides), and `DRY=1` prints the sbatch lines.
+- `.gitignore`: the `exp_*/` rule had a trailing comment on the same line, which git reads as part of the pattern, so no `exp_*` folder was ignored on this branch. The comment is now on its own line. `features/` (embeddings) and `slurm_logs/` are ignored too.
+
 ## [Unreleased] — 2026-11-19 Systemic oculomics, across the body: frozen-RETFound probe, vessel measurements, measured labels  (branch `disease/systemic-oculomics`)
 
 Frozen foundation model + small classifier (nothing run on real images yet):

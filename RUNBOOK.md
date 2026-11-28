@@ -248,6 +248,32 @@ mkdir -p ~/Documents/GitHub/Oculomics-retinareach/external_test/messidor2 && scp
 Three tracks, in this order of cost. Box folders: `~/oculomics-systemic` (this branch) and
 `~/oculomics-age` (`disease/retinal-age`, for the cross-fitted clock). Paste the lines marked **Paste**.
 
+### 7.S On the cluster: Slurm instead of tmux
+
+Every GPU step below also runs as Slurm jobs through `slurm/reach2.sh`, submitted from the
+login node (`ssh arclogin`). It reads the account, partitions, `B` and `M` from the untracked
+`~/Oculomics/slurm/settings.sh`, so the account code never enters git. Do 7.0 first. Then warm the
+weight caches once on the dev node, because compute nodes may have no internet:
+
+```bash
+cd ~/oculomics-systemic && ~/Oculomics/.venv/bin/python -c "import timm; from retfound import resolve_weights; print(resolve_weights('YukunZhou/RETFound_dinov2_meh')); [timm.create_model(n, pretrained=True) for n in ('mobilenetv4_conv_small.e2400_r224_in1k', 'mobilenetv4_conv_medium.e500_r256_in1k')]"
+```
+
+Then, on the login node. Stop any tmux run first: a tmux run and a job would write the same files.
+
+```bash
+cd ~/oculomics-systemic && bash slurm/reach2.sh tests && bash slurm/reach2.sh all
+```
+
+`all` submits the probe, the CNN arm (one GPU job per task x fold, 4 at a time, finished runs skip),
+and the probe-vs-CNN comparison after them. Once `vessel_prereg.json` is final, committed and refreshed
+here, it also submits the age clock folds, the pooled age file, AutoMorph (with `AUTOMORPH_DIR=~/AutoMorph`
+after a one-time clone + conda env) and the vessel tests, chained by dependencies. Before that they are
+held, and so is `bash slurm/reach2.sh age` / `automorph` / `vessels` on its own. `bash slurm/reach2.sh status`
+shows the queue, the finished fold counts, and which result files exist. Logs: `slurm_logs/r2_<step>_<job>.out`.
+AI-READI: `AIREADI_RAW=<download> bash slurm/reach2.sh aireadi-inspect`, then `aireadi`. Anything else
+(distillation, an AI-READI device's vessels): `bash slurm/reach2.sh gpu <command>`.
+
 ### 7.0 One-time setup
 
 - [ ] On huggingface.co, sign in and request access to `YukunZhou/RETFound_dinov2_meh` (gated, CC BY-NC 4.0).
