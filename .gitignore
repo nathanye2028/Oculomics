@@ -17,7 +17,11 @@ exp_ceiling*/
 exp_kd*/
 exp_precision/
 exp_xfer*/
-exp_*/                # every sweep output dir (exp_systemic, exp_ophthalmic, exp_glaucoma, ...)
+# every sweep output dir (exp_systemic, exp_ophthalmic, exp_glaucoma, ...). A comment must
+# sit on its own line: after a pattern, git reads it as part of the pattern.
+exp_*/
+features/
+slurm_logs/
 results/
 deploy/
 runs/
