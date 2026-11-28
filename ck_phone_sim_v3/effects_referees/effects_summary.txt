@@ -1,0 +1,133 @@
+
+profile ck_phone_sim_v3/profile.json (e556898cb01f); sets ['render', 'field', 'drop']
+render rows (changed from the profile's own fill 0.18, prefilter matched, detail_by rank): fill_0 = fill 0.0; prefilter_gauss = prefilter gauss; detail_by_band = detail_by band; detail_by_edge = detail_by edge; render_v2 = fill 0.0, prefilter gauss, detail_by band
+detail ranks: re-read on up to 64 tabletop training photos for every row whose renders reach the detail stage differently from the fitted chain's; full_cal is the fitted chain ranked on those same photos (read a re-read row against it; full keeps fit's reading, and full minus full_cal is what the choice of photos does); a trainer's --phone-sim-strength x ranks against the profile's own reading, so strength_x is that arm's training render only with --cal-n 0
+WHAT THE PHONE SIMULATOR DOES TO A TRAINED MODEL (referable DR, image level, val split; mean over seeds [0, 1, 2, 3, 4]; threshold = each checkpoint's shipped one; oracle_spec = specificity where the row's own ROC crosses sensitivity 0.85)
+  tabletop = the tabletop photos as they are; REAL handheld = the real handheld val photos; every other row = the same tabletop photos re-rendered
+  d_ref / d_icdr0 = mean logit shift against the unsimulated photo, referable / ICDR-0 photos (d_icdr0 up = toward disease)
+  p_hh = share of ICDR-0 photos the trunk's camera probe calls handheld (0 tabletop, 1 handheld)
+  IN-SAMPLE: the tabletop row is the split that chose each tabletop-trained checkpoint's epoch and threshold; read the differences between rows
+  REFEREES (trained with handheld labels; read as trained, threshold = their own handheld-validation one): phone, mixed. A faithful simulator leaves a referee's AUROC on the re-rendered rows at or above its tabletop row when it knows the handheld camera alone, and costs one that knows both cameras no more than its tabletop -> REAL handheld difference
+  IN-SAMPLE for the referees: the REAL handheld row (it chose their epoch and threshold)
+
+canon_only, tabletop statistics (5 seeds)
+                 auroc  sens  spec  flagged  oracle_spec  d_ref  d_icdr0  p_hh
+variant                                                                       
+REAL handheld    0.905 0.733 0.916    0.219        0.770    NaN      NaN 0.993
+tabletop         0.972 0.858 0.959    0.096        0.959  0.000    0.000 0.007
+full             0.952 0.775 0.950    0.100        0.892 -5.007    1.578 0.730
+drop_field       0.960 0.786 0.947    0.103        0.894 -4.586    1.284 0.195
+drop_light       0.960 0.767 0.959    0.090        0.923 -4.858    0.990 0.616
+drop_colour      0.953 0.814 0.938    0.113        0.899 -2.183    2.272 0.578
+drop_bloom       0.950 0.797 0.940    0.111        0.905 -4.683    1.801 0.656
+drop_detail      0.952 0.778 0.949    0.100        0.892 -4.980    1.563 0.728
+drop_noise       0.961 0.800 0.948    0.103        0.918 -4.461    0.934 0.533
+drop_rim         0.953 0.789 0.944    0.106        0.912 -4.510    1.741 0.695
+whole_field      0.954 0.751 0.968    0.081        0.910 -6.398    0.451 0.707
+fill_0           0.933 0.734 0.946    0.101        0.846 -5.968    2.003 0.758
+prefilter_gauss  0.950 0.770 0.948    0.101        0.884 -5.240    1.723 0.745
+detail_by_band   0.949 0.762 0.950    0.099        0.885 -5.398    1.755 0.752
+detail_by_edge   0.951 0.773 0.950    0.099        0.887 -5.153    1.670 0.741
+render_v2        0.926 0.712 0.943    0.101        0.837 -6.461    2.194 0.789
+full_cal         0.952 0.775 0.950    0.100        0.897 -4.993    1.575 0.731
+
+canon_only, handheld statistics (5 seeds)
+                 auroc  sens  spec  flagged  oracle_spec  d_ref  d_icdr0
+variant                                                                 
+REAL handheld    0.895 0.550 0.985    0.126        0.739    NaN      NaN
+tabletop         0.972 0.756 0.986    0.065        0.957  0.000    0.000
+full             0.955 0.614 0.990    0.051        0.929 -3.816    0.003
+drop_field       0.958 0.636 0.992    0.051        0.932 -3.922   -0.487
+drop_light       0.955 0.644 0.990    0.054        0.916 -3.186   -0.181
+drop_colour      0.963 0.682 0.984    0.062        0.926 -1.456    1.819
+drop_bloom       0.956 0.658 0.988    0.056        0.938 -3.232    0.699
+drop_detail      0.955 0.616 0.990    0.051        0.930 -3.800   -0.022
+drop_noise       0.962 0.625 0.990    0.052        0.940 -3.491   -0.848
+drop_rim         0.954 0.644 0.989    0.054        0.932 -3.466    0.088
+whole_field      0.953 0.603 0.994    0.047        0.911 -4.923   -1.092
+fill_0           0.937 0.575 0.990    0.049        0.869 -4.687    0.747
+prefilter_gauss  0.956 0.611 0.990    0.051        0.928 -3.893    0.134
+detail_by_band   0.956 0.616 0.990    0.052        0.924 -4.025    0.286
+detail_by_edge   0.955 0.614 0.990    0.051        0.929 -3.854    0.168
+render_v2        0.935 0.545 0.990    0.047        0.864 -4.966    1.035
+full_cal         0.955 0.614 0.990    0.051        0.931 -3.807    0.004
+
+phone, as trained (5 seeds)
+                 auroc  sens  spec  flagged  oracle_spec  d_ref  d_icdr0  p_hh
+variant                                                                       
+REAL handheld    0.938 0.846 0.879    0.272        0.879    NaN      NaN 0.991
+tabletop         0.868 0.970 0.244    0.771        0.738  0.000    0.000 0.003
+full             0.876 0.951 0.510    0.521        0.711 -1.670   -1.530 0.673
+drop_field       0.866 0.923 0.527    0.504        0.674 -2.013   -1.844 0.240
+drop_light       0.883 0.964 0.482    0.549        0.743 -1.370   -1.382 0.618
+drop_colour      0.872 0.967 0.411    0.615        0.695 -0.836   -0.898 0.487
+drop_bloom       0.868 0.926 0.575    0.459        0.697 -2.192   -2.219 0.578
+drop_detail      0.876 0.951 0.508    0.523        0.709 -1.660   -1.523 0.672
+drop_noise       0.890 0.986 0.442    0.588        0.740 -1.065   -1.139 0.584
+drop_rim         0.876 0.951 0.497    0.534        0.701 -1.575   -1.454 0.618
+whole_field      0.878 0.964 0.415    0.611        0.730 -1.466   -0.989 0.751
+fill_0           0.852 0.942 0.494    0.536        0.682 -1.888   -1.439 0.665
+prefilter_gauss  0.873 0.940 0.525    0.507        0.705 -1.782   -1.604 0.692
+detail_by_band   0.864 0.934 0.521    0.510        0.666 -1.910   -1.602 0.695
+detail_by_edge   0.876 0.945 0.518    0.513        0.714 -1.674   -1.570 0.685
+render_v2        0.839 0.912 0.522    0.508        0.648 -2.248   -1.604 0.702
+full_cal         0.876 0.951 0.511    0.521        0.712 -1.687   -1.537 0.675
+
+mixed, as trained (5 seeds)
+                 auroc  sens  spec  flagged  oracle_spec  d_ref  d_icdr0  p_hh
+variant                                                                       
+REAL handheld    0.941 0.848 0.889    0.264        0.889    NaN      NaN 0.997
+tabletop         0.972 0.893 0.935    0.121        0.960  0.000    0.000 0.002
+full             0.953 0.901 0.835    0.215        0.890 -1.137    1.823 0.866
+drop_field       0.951 0.858 0.910    0.143        0.914 -1.589    0.722 0.174
+drop_light       0.958 0.912 0.846    0.205        0.895 -0.925    1.661 0.831
+drop_colour      0.957 0.923 0.811    0.239        0.926 -0.213    2.005 0.776
+drop_bloom       0.947 0.904 0.853    0.198        0.915 -1.247    1.568 0.777
+drop_detail      0.953 0.904 0.837    0.214        0.903 -1.134    1.814 0.865
+drop_noise       0.965 0.929 0.846    0.207        0.937 -0.677    1.571 0.792
+drop_rim         0.954 0.904 0.832    0.218        0.898 -1.034    1.876 0.835
+whole_field      0.951 0.921 0.822    0.229        0.913 -1.029    2.055 0.818
+fill_0           0.936 0.885 0.791    0.255        0.851 -1.343    2.067 0.882
+prefilter_gauss  0.952 0.899 0.830    0.219        0.891 -1.188    1.875 0.874
+detail_by_band   0.947 0.904 0.827    0.223        0.877 -1.259    1.924 0.879
+detail_by_edge   0.955 0.910 0.830    0.220        0.899 -1.136    1.870 0.875
+render_v2        0.923 0.877 0.776    0.268        0.806 -1.503    2.172 0.897
+full_cal         0.953 0.901 0.836    0.215        0.905 -1.135    1.824 0.866
+
+REFEREES' VERDICT (AUROC; minus_tabletop = against the same photos unsimulated, paired per seed; seeds_above_tabletop of the of_seeds that have both AUROCs)
+                       auroc  minus_tabletop  seeds_above_tabletop  of_seeds  p_hh
+arm   variant                                                                     
+phone REAL handheld    0.938                                                 0.991
+      tabletop         0.868                                                 0.003
+      full             0.876           0.008                 4.000     5.000 0.673
+      drop_field       0.866          -0.002                 1.000     5.000 0.240
+      drop_light       0.883           0.015                 4.000     5.000 0.618
+      drop_colour      0.872           0.004                 4.000     5.000 0.487
+      drop_bloom       0.868          -0.000                 3.000     5.000 0.578
+      drop_detail      0.876           0.008                 4.000     5.000 0.672
+      drop_noise       0.890           0.022                 5.000     5.000 0.584
+      drop_rim         0.876           0.008                 4.000     5.000 0.618
+      whole_field      0.878           0.010                 4.000     5.000 0.751
+      fill_0           0.852          -0.016                 0.000     5.000 0.665
+      prefilter_gauss  0.873           0.005                 4.000     5.000 0.692
+      detail_by_band   0.864          -0.004                 3.000     5.000 0.695
+      detail_by_edge   0.876           0.008                 4.000     5.000 0.685
+      render_v2        0.839          -0.029                 0.000     5.000 0.702
+      full_cal         0.876           0.008                 4.000     5.000 0.675
+mixed REAL handheld    0.941                                                 0.997
+      tabletop         0.972                                                 0.002
+      full             0.953          -0.019                 0.000     5.000 0.866
+      drop_field       0.951          -0.021                 0.000     5.000 0.174
+      drop_light       0.958          -0.014                 0.000     5.000 0.831
+      drop_colour      0.957          -0.016                 0.000     5.000 0.776
+      drop_bloom       0.947          -0.025                 0.000     5.000 0.777
+      drop_detail      0.953          -0.019                 0.000     5.000 0.865
+      drop_noise       0.965          -0.008                 1.000     5.000 0.792
+      drop_rim         0.954          -0.018                 0.000     5.000 0.835
+      whole_field      0.951          -0.021                 0.000     5.000 0.818
+      fill_0           0.936          -0.036                 0.000     5.000 0.882
+      prefilter_gauss  0.952          -0.020                 0.000     5.000 0.874
+      detail_by_band   0.947          -0.025                 0.000     5.000 0.879
+      detail_by_edge   0.955          -0.017                 0.000     5.000 0.875
+      render_v2        0.923          -0.049                 0.000     5.000 0.897
+      full_cal         0.953          -0.019                 0.000     5.000 0.866

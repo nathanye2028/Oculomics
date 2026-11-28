@@ -1080,7 +1080,7 @@ V4-Small at 384). The phone-ceiling arms (`train_phone_ceiling.py`) save checkpo
 per-camera BN statistics, so `patient_rule.py` cannot score them; only `train_retinareach.py`
 checkpoints (the Canon sweep, the simulator arms) can be ensembled here.
 
-### 10.13 Simulator render /3 and the handheld-trained referees (built 17 November; samples only, not yet run on the box)
+### 10.13 Simulator render /3 and the handheld-trained referees (built 17 November; run on the box 24-27 November, §10.14)
 
 **What the box said was off.** Three readings, each from a report already on the box:
 
@@ -1402,3 +1402,239 @@ the stored file is only ever regenerated from commit 45d8b37.
 pass: the report's pooled folds, readings that are mostly noise, a blur ladder that rises, a
 half-finished profile left under the final name, `--source-camera` beside an every-camera arm, and
 tests that passed by slack). On the final code the affected test files pass (116 tests, one skipped), a /2 profile renders on the samples exactly what commit 45d8b37 rendered, and 101 mistakes planted one at a time in a copy of the code are each caught by the tests.
+
+### 10.14 Render /3 on the box: the referees, the /3 arm and mixed_sim (24-27 November; five seeds)
+
+**In short.** Neither use of the /3 simulator moves the phone result beyond seed-to-seed noise.
+A Canon-trained model given /3-rendered photos ranks real phone photos as it did without them
+(AUROC -0.004 trained, -0.002 calibrated) and fails the bar set for it (oracle specificity 0.764
+trained and 0.767 calibrated, against >= 0.825). Real phone photos trained beside /3-rendered Canon
+photos (`mixed_sim`) do as well as beside the real Canon photos (`mixed`) and no better (AUROC
++0.007, oracle specificity +0.009; per patient, specificity 0.751 against 0.772). Seed 0 had read
+otherwise for both, in opposite directions: it was not representative.
+
+**The gate.** `fit` on the box (the 2,000-photo handheld bank): the renders zoom 1.184 at the
+median against the fitted angular scale 1.180, and the within-fold mean realism gap over the 26
+statistics is 0.157 (tabletop photos 0.574). The detail stage blurs 30 % of the renders (edge
+sharpness 0.523 at the stage against the handheld photos' 0.530). Then the referee table (no
+training; five seeds; validation split; AUROC on referable DR; in brackets the difference from the
+same photos unsimulated, paired per seed, and the seeds above them):
+
+| model | real handheld | tabletop | `full` (/3) | `render_v2` (/2, same bank and draws) | `drop_detail` | `drop_noise` | `fill_0` |
+|---|---|---|---|---|---|---|---|
+| phone-only (referee) | 0.938 | 0.868 | 0.876 (+0.008; 4/5) | 0.839 (-0.029; 0/5) | 0.876 | 0.890 (+0.022; 5/5) | 0.852 |
+| mixed (referee) | 0.941 | 0.972 | 0.953 (-0.019) | 0.923 (-0.049) | 0.953 | 0.965 (-0.008) | 0.936 |
+| Canon-only | 0.905 | 0.972 | 0.952 | 0.926 | 0.952 | 0.961 | 0.933 |
+
+The new render beat the old one on both referees, and on the Canon-only model it lands between
+the unsimulated photos and the real handheld ones, not past the real ones (0.952; the old render's
+0.926 is nearer the real 0.905, but the mixed referee reads that extra loss as signal destroyed: it
+costs that model 0.049 against its own 0.031 camera difference). So rule (b) of §10.13 held and the
+/3 arm and `mixed_sim` were trained. Two side readings: the detail stage does nothing measurable on real data
+(`drop_detail` reads as `full` on every model), and the grain is the stage the referees object to
+most (dropping it is the best single drop on both). Most of the new render's gain comes from `fill`
+(`fill_0` costs the phone-only referee 0.024).
+
+**How the runs were made.** As Slurm jobs on the TReNDS cluster (partition `qTRDGPUH`, one GPU per
+job) at commit 1a3765b, with the commands of §10.13: per seed `CK=ck_phone_sim_v3
+ARM_OUT=exp_rr_phonesim_v3 ARM_CK=ck_rr_phonesim_v3 PART=val STAGES="check train" bash
+run_phone_sim.sh <seed>` and `MODES=mixed_sim PROFILE=ck_phone_sim_v3/profile.json bash
+run_phone_ceiling.sh <seed>`; once all five seeds had finished, `STAGES="score patient"` on the arm
+and `train_phone_ceiling.py --summarize exp_phone_mixed_sim --versus exp_phone_mixed
+exp_phone_ceiling`. Seed 0 ran first, on 8 CPUs with 5 loader workers (arm 1 h 49 min, `mixed_sim`
+49 min); seeds 1-4 ran two at a time on 12 CPUs with 10 workers (arm 48-54 min, `mixed_sim` 29-48
+min). The worker count changes the augmentation's random streams, not the batch order. The models
+these are paired with -- Canon-only (`ck_rr_canon`), phone-only (`exp_phone_ceiling`) and mixed
+(`exp_phone_mixed`) -- were trained in October on the lab box's dev node; training is fp16 with TF32
+off on every GPU, so the change of GPU adds nothing beyond ordinary run-to-run nondeterminism. The
+summaries behind the tables are kept beside the code: `exp_phone_sim/score_ck_rr_phonesim_v3_val/
+score_summary.txt`, `exp_phone_sim/patient_ck_rr_phonesim_v3_val/patient_rule_summary.txt`,
+`exp_phone_mixed_sim/summary.txt` and `ck_phone_sim_v3/effects_referees/effects_summary.txt`.
+
+**Table 1. The /3 arm against Canon-only** (Canon CR photos, each training draw re-rendered by
+phone_sim/3 with probability 0.5, strength 1.0, phone field, against the same training without it;
+referable DR; validation split: 486 graded handheld photos, 101 referable, from 129 patients, 36
+referable; 1,070 Canon photos, 73 referable). The phone rows are out of sample. The Canon rows are
+the split that chose each arm's epoch and threshold, so they are optimistic. Mean over five seeds
+(range); the difference is paired by seed on the same rows; oracle specificity is the specificity
+where the split's own ROC crosses sensitivity 0.85.
+
+| | Canon-only | /3 arm | /3 arm minus Canon-only (range) | seeds better |
+|---|---|---|---|---|
+| Phone AUROC, trained | 0.913 (0.905-0.931) | 0.909 (0.901-0.914) | -0.004 (-0.030 to +0.008) | 3/5 |
+| Phone AUROC, calibrated | 0.895 (0.885-0.920) | 0.893 (0.879-0.903) | -0.002 (-0.027 to +0.015) | 3/5 |
+| Phone oracle specificity, trained | 0.791 (0.730-0.857) | 0.764 (0.727-0.784) | -0.028 (-0.130 to +0.052) | 2/5 |
+| Phone oracle specificity, calibrated | 0.740 (0.686-0.860) | 0.767 (0.683-0.842) | +0.027 (-0.125 to +0.156) | 3/5 |
+| Seeds at the bar (oracle specificity >= 0.825), trained / calibrated | 2/5 / 1/5 | 0/5 / 1/5 | | |
+| Phone photos at the shipped threshold, trained: sensitivity / specificity | 0.794 / 0.887 | 0.794 / 0.838 | 0.000 / -0.049 | |
+| Phone photos at the shipped threshold, calibrated: sensitivity / specificity | 0.550 / 0.986 | 0.590 / 0.978 | +0.040 / -0.008 | |
+| Phone patients, shipped rule, trained: sensitivity / specificity | 0.839 / 0.729 | 0.828 / 0.626 | -0.011 / -0.103 | |
+| Phone patients, shipped rule, calibrated: sensitivity / specificity | 0.600 / 0.966 | 0.622 / 0.942 | +0.022 / -0.024 | |
+| Seeds meeting both IDx-DR targets on phone patients (any rule) | 1/5 (seed 3, trained, `any_patient`) | 0/5 | | |
+| Five-seed ensemble, phone oracle specificity, trained / calibrated | 0.834 / 0.810 | 0.784 / 0.839 | -0.049 / +0.029 | |
+| Canon AUROC, calibrated (in-sample) | 0.972 | 0.971 | -0.001 (-0.007 to +0.007) | 2/5 |
+| Canon oracle specificity, trained (in-sample) | 0.961 | 0.948 | -0.013 (-0.022 to -0.002) | 0/5 |
+
+**Table 2. mixed_sim against mixed and phone-only** (real phone photos trained with every Canon CR
+photo re-rendered by phone_sim/3, phone share of draws 0.5, against the same training with the
+Canon photos as they are (`mixed`) and with phone photos alone; phone test split, the same rows for
+every model of a seed: 972 graded photos, 152 referable, from 258 patients, 55 referable). All
+three use phone labels: reference lines, not candidates to ship. Mean over five seeds (range);
+differences paired by seed.
+
+| | phone-only | mixed | mixed_sim | mixed_sim minus mixed (seeds better) | mixed_sim minus phone-only (seeds better) |
+|---|---|---|---|---|---|
+| Referable DR AUROC | 0.923 (0.915-0.928) | 0.935 (0.916-0.944) | 0.942 (0.937-0.945) | +0.007 (4/5) | +0.019 (5/5) |
+| Referable DR, per-patient AUROC | 0.913 (0.903-0.929) | 0.922 (0.906-0.935) | 0.931 (0.923-0.938) | +0.009 (3/5) | +0.017 (4/5) |
+| Referable DR oracle specificity | 0.868 (0.823-0.889) | 0.889 (0.840-0.933) | 0.899 (0.887-0.905) | +0.009 (3/5) | +0.031 (5/5) |
+| Edema AUROC | 0.953 | 0.963 | 0.963 | -0.001 (2/5) | +0.010 (5/5) |
+| Edema oracle specificity | 0.914 | 0.921 | 0.929 | +0.008 (3/5) | +0.015 (4/5) |
+| Patients at the shipped threshold: sensitivity | 0.898 (0.873-0.945) | 0.887 (0.855-0.909) | 0.895 (0.855-0.927) | +0.007 | -0.004 |
+| Patients at the shipped threshold: specificity | 0.722 (0.639-0.767) | 0.772 (0.743-0.812) | 0.751 (0.693-0.851) | -0.021 | +0.030 |
+| Seeds meeting both IDx-DR targets | 0/5 | 0/5 | 1/5 (seed 0) | | |
+
+On the Canon test photos `mixed_sim` reads AUROC 0.971 against the Canon-only model's 0.977
+(-0.006, 95 % CI -0.018 to +0.006, patient bootstrap per seed): every Canon photo it trained on was
+re-rendered.
+
+**Table 3. Per seed** (oracle specificity on referable DR, and the per-patient counts at the shipped
+threshold). The arm's columns are the validation split's phone photos and the other columns the
+phone test split, so the two halves of the table are not comparable with each other.
+
+| seed | Canon-only, trained / calibrated | /3 arm, trained / calibrated | phone-only | mixed | mixed_sim | mixed, patients TP / FN / FP / TN | mixed_sim, patients TP / FN / FP / TN |
+|---|---|---|---|---|---|---|---|
+| 0 | 0.857 / 0.860 | 0.727 / 0.735 | 0.885 | 0.859 | 0.902 | 49 / 6 / 52 / 150 | 47 / 8 / 30 / 172 (meets both) |
+| 1 | 0.782 / 0.712 | 0.779 / 0.797 | 0.823 | 0.923 | 0.905 | 49 / 6 / 43 / 159 | 51 / 4 / 58 / 144 |
+| 2 | 0.751 / 0.688 | 0.784 / 0.683 | 0.884 | 0.891 | 0.898 | 49 / 6 / 46 / 156 | 49 / 6 / 43 / 159 |
+| 3 | 0.730 / 0.753 | 0.782 / 0.777 | 0.889 | 0.933 | 0.901 | 50 / 5 / 51 / 151 | 49 / 6 / 58 / 144 |
+| 4 | 0.836 / 0.686 | 0.745 / 0.842 | 0.856 | 0.840 | 0.887 | 47 / 8 / 38 / 164 | 50 / 5 / 62 / 140 |
+
+**What it means.**
+
+*The /3 arm.* Seed 0 paired weak phone readings for the arm (0.727 trained, its lowest of five;
+0.735 calibrated) with Canon-only's two strongest of the ten (0.857 and 0.860), and its loss of
+0.13 in oracle specificity was mostly that. Over five seeds the arm ranks real phone photos as Canon-only does: both paired
+AUROC ranges straddle zero, and the oracle-specificity differences go either way by up to 0.16. It
+fails the bar it was set (mean 0.764 trained and 0.767 calibrated; one reading of ten above 0.825).
+What it does change is where a threshold fixed on Canon photos lands on phone photos: it flags more
+of them (specificity -0.049 at the shipped threshold, trained) and, per patient, refers more phone
+patients for no gain in sensitivity (specificity 0.626 against 0.729). It also costs a little on
+Canon (trained oracle specificity -0.013, lower on all five seeds, in-sample). This is the 17
+November effects result again, now over five seeds: the arm learns the simulated shift without
+gaining on the real one. The referees say /3 is closer to the phone than /2 was. It is still not
+the shift real phone photos carry, as seen by a model that has never been trained on one.
+
+*mixed_sim.* By the reading set in §10.13 -- at or above `mixed`, a simulated photo is at least as
+good a partner for real phone photos as the Canon photo itself -- it is that, and only that: within
+seed noise of `mixed` on every phone metric, ahead of phone-only on every seed as `mixed` already
+was, and no different per patient. One seed of five meets both targets, seed 0, by one patient (47
+of 55 caught; 46 would fail). Re-rendering the Canon photos keeps what they teach a phone-trained
+model and adds nothing to it. One thing to watch, not a result at five seeds: its spread from seed
+to seed is narrower than `mixed`'s (oracle specificity SD 0.007 against 0.040; AUROC SD 0.004
+against 0.011).
+
+*Where this leaves the simulator.* It does not make a Canon-trained model phone-ready, and beside
+real phone photos it adds nothing measurable. The /3 arm is not kept as a candidate. If the
+simulator is taken further, the box's one lead is the grain: dropping it is
+the best single change on both referees (AUROC +0.014 phone-only, +0.012 mixed), and an arm without
+it costs about an hour per seed.
+
+### 10.15 The per-patient cutoff (built 28 November; not yet run on the box)
+
+**In short.** The models trained on phone photos rank them well enough for the IDx-DR targets
+(oracle specificity 0.868-0.899 at sensitivity 0.85, image level, five seeds, §10.14), but per
+patient, at the cutoff in use, they refer too many healthy patients (specificity 0.722-0.772) and
+catch more referable ones than the target asks for (sensitivity 0.887-0.898). The cutoff was set on
+single photos; the referral is decided on patients. `patient_cutoff.py` sets it on patients
+instead, from the saved checkpoints: no retraining, no new split, no photo or patient left out.
+
+**What goes wrong.** A patient brings four photos, two per eye, and is referred if any gradable
+photo reaches the cutoff. The cutoff in use is the highest at which 85 % of the validation split's
+referable *photos* reach it. A healthy patient therefore gets four chances to be flagged, and a
+referable one four chances to be caught. Four photos that varied independently would turn a
+per-photo specificity of 0.89 into 0.89^4 = 0.63 per patient; a patient's photos rise and fall
+together, so the real loss is smaller (0.72-0.77), but it is the gap between the ranking and the
+referral. The same four chances push sensitivity above the target, so the specificity is spent on
+sensitivity nobody asked for. The validation split shows the overshoot already; no test label is
+needed to see it.
+
+**The fix.** The decision stays the same: refer if any gradable photo reaches the cutoff, which is
+the same as asking whether the patient's highest gradable photo does. Only the cutoff's placement
+changes. It is set on the validation split's 130 patients (36 referable) so that, on average, 85 %
+of *new* referable patients reach it: the Weibull plotting position, the (1 - 0.85)(n + 1)-th
+lowest referable patient score, interpolated. (The plain "highest cutoff these patients pass" rule,
+the one the photo cutoff uses, misses the target by about (1 - 0.85)/n on new patients, a point of
+sensitivity at n = 36.) Nothing is given up for it:
+
+- every gradable photo still counts, and any one of them can trigger a referral;
+- no training photo is taken away: the validation split is the one that already chose each model's
+  epoch and set the photo cutoff;
+- the cutoff rests on about as much information as before: the 101 referable validation photos
+  come from 36 referable patients, and a patient's photos move together.
+
+The checkpoints of future `train_phone_ceiling.py` runs store both cutoffs (`thresholds["trained"]`,
+the photo cutoff, and `thresholds["patient"]`). Their `referral.csv` carries a `cutoff` column
+(`photo` / `patient`), and the validation photos' scores are saved (`predictions_val_<model>.csv`),
+so either cutoff can be re-set later without a GPU.
+
+**Also reported, secondary.** `patient_eye_mean`: each eye's photos averaged, the worse eye, cutoff
+placed the same way. Of the 299 referable mBRSET patients, 49 show it in one photo only, which an
+average dilutes. `patient_crossfit`: the primary rule with every labelled phone patient informing
+the cutoff. The test patients are split into 5 folds (stratified by truth, 20 random assignments,
+averaged), and each fold is judged by a cutoff set on the validation patients plus the other four
+folds, so no patient is judged by a cutoff its own label helped set. `patient_at_0.875` and
+`patient_at_0.9`: the primary rule placed at a higher validation sensitivity, which shows what a
+safety margin costs. `oracle_spec`: specificity where the test patients' own ROC crosses 0.85, the
+best any cutoff could do on them (it reads their labels, so it is a ceiling, not a device). Phone
+labels set every one of these cutoffs, as they set the photo cutoff and trained the models: these
+are the camera ladder's reference lines, not the label-free RetinaReach device, whose patient
+cutoffs `patient_rule.py` re-sets on tabletop patients (§10.12).
+
+**The reading, fixed before the box run.** Primary: `patient` against `photo`, paired by seed, on
+the phone test split (258 patients, 55 referable), for phone-only, mixed and mixed_sim. The fix works
+if mean per-patient specificity rises toward that model's `oracle_spec` while mean sensitivity stays
+within sampling noise of 0.85. Each referable test patient is 1.8 points of sensitivity, and the
+validation patients that set the cutoff move it about as much again, so near the line the per-seed
+count of seeds meeting both targets is close to a coin toss: it is reported, not judged.
+`patient_crossfit` is the estimate for a cutoff set on all 388 labelled held-out patients. A
+secondary rule does not replace the primary after the box run.
+
+**What to expect (simulation, not data).** Patients in mBRSET's layout (four photos, two per eye;
+referable in all four photos, one eye, one photo or three, in roughly the real table's proportions; a
+shared patient effect), tuned so the photo cutoff gives the phone models' per-patient 0.88 / 0.75. Its
+photo ranking is a little weaker than the real models' (image oracle specificity 0.85 against
+0.87-0.90). Real split sizes, 300 draws of new patients. The SDs are from draw to draw of the
+patients: the five real seeds share one split, so they will spread less.
+
+| rule | sensitivity (SD) | specificity (SD) | P(sensitivity >= 0.85) |
+|---|---|---|---|
+| `photo` (the cutoff in use) | 0.878 (0.064) | 0.756 (0.111) | 0.70 |
+| `patient` (primary) | 0.850 (0.078) | 0.805 (0.106) | 0.54 |
+| `patient_eye_mean` | 0.853 (0.075) | 0.782 (0.107) | 0.56 |
+| `patient_crossfit` | 0.850 (0.033) | 0.821 (0.068) | 0.51 |
+| `patient_at_0.875` | 0.876 (0.070) | 0.758 (0.119) | 0.69 |
+| `patient_at_0.9` | 0.902 (0.059) | 0.691 (0.137) | 0.82 |
+| ceiling (`oracle_spec`, highest photo) | 0.85 | 0.821 | |
+
+In the simulation, the patient cutoff takes specificity from 0.756 to 0.805 with sensitivity on
+target, which is 0.049 of the 0.065 between the cutoff in use and the ceiling. Cross-fitting
+recovers the rest and halves the spread. Averaging an eye's photos costs 0.02 there (the single-photo
+patients). A sensitivity margin is expensive: 2.5 points cost 0.05 of specificity. What the real
+models gain depends on their per-patient ceiling, which only the box run can show.
+
+**How to run it (box, from `~/Oculomics`, about 15 minutes on one GPU).** Copy `patient_cutoff.py` to
+`~/oc_cutoff/` on the cluster. Outside the repo, it can't block a later `git pull`. Then submit
+from the login node:
+
+    SB="-J oc_cutoff -t 2:00:00" bash slurm/submit.sh gpu env PYTHONPATH=$HOME/Oculomics \
+        .venv/bin/python $HOME/oc_cutoff/patient_cutoff.py \
+        --runs exp_phone_ceiling exp_phone_mixed exp_phone_mixed_sim --out exp_patient_cutoff --num-workers 6
+
+Outputs, in `exp_patient_cutoff/`: `cutoff_summary.txt` (the tables), `cutoff.csv`, `predictions.csv`
+(every validation and test photo's score, so the rules re-run without a GPU through
+`--from-predictions`) and `checks.csv`. The checks re-score the test photos against the scores each
+run saved, recompute the stored photo cutoff from the re-scored validation photos, and compare the
+`photo` rule's patient counts with each run's own `referral.csv`. The counts must match in every
+run. Scores may differ by about 1e-4 when the cluster's GPU is not the one a run trained on, but
+a difference that changes a patient's photo-rule decision shows up in the counts. If the counts
+don't match, the numbers are not read.

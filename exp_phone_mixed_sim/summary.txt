@@ -1,0 +1,55 @@
+=== image level, mean over seeds (5 run(s)); oracle_spec = specificity where the test ROC curve crosses the target sensitivity ===
+                                 seeds  auroc  patient_auroc  sensitivity  specificity  flagged  oracle_spec  auroc_sd  oracle_meets_spec
+target       family                                                                                                                      
+dr_referable mixed_sim               5  0.942          0.931        0.843        0.901    0.216        0.899     0.004                  5
+edema        mixed_sim               5  0.963          0.931        0.650        0.980    0.064        0.929     0.004                  5
+dr_referable compare_trained         5  0.913          0.893        0.776        0.909    0.198        0.801     0.010                  0
+edema        compare_trained         5  0.927          0.920        0.974        0.436    0.593        0.846     0.015                  4
+dr_referable compare_calibrated      5  0.926          0.885        0.580        0.987    0.102        0.819     0.005                  2
+edema        compare_calibrated      5  0.890          0.895        0.647        0.935    0.106        0.774     0.028                  3
+
+=== per patient at the shipped threshold (IDx-DR targets), mean over seeds ===
+                                 prevalence  sensitivity  specificity  per1000_missed  per1000_unnecessary  seeds_meeting_targets
+rule         family                                                                                                              
+dr_referable mixed_sim                0.214        0.895        0.751            22.5                194.6                      1
+dr_or_edema  mixed_sim                0.218        0.896        0.755            22.5                190.7                      1
+dr_referable compare_trained          0.214        0.815        0.762            39.5                186.0                      0
+dr_or_edema  compare_trained          0.218        0.964        0.209             7.8                616.3                      0
+dr_referable compare_calibrated       0.214        0.655        0.958            73.6                 32.6                      0
+dr_or_edema  compare_calibrated       0.218        0.732        0.844            58.1                121.7                      0
+
+=== home camera: the tabletop test split, each model at its own shipped threshold, mean over seeds ===
+                              seeds  auroc  patient_auroc  sensitivity  specificity  oracle_spec  auroc_sd
+target       family                                                                                       
+dr_referable mixed_sim            5  0.971          0.981        0.968        0.761        0.959     0.002
+edema        mixed_sim            5  0.983          0.971        0.880        0.990        0.995     0.003
+dr_referable compare_trained      5  0.977          0.987        0.885        0.966        0.980     0.003
+edema        compare_trained      5  0.986          0.978        0.963        0.915        0.996     0.005
+
+=== transfer gap: AUROC mixed_sim minus the tabletop-trained model, same test rows (handheld = phone test, tabletop = home-camera test; patient bootstrap per seed) ===
+                                          delta  delta_lo  delta_hi  seeds_ci_above_0  seeds_ci_below_0
+test     target       family                                                                           
+handheld dr_referable compare_trained    +0.028    +0.006    +0.054                 3                 0
+         edema        compare_trained    +0.036    +0.007    +0.072                 3                 0
+         dr_referable compare_calibrated +0.016    -0.007    +0.038                 1                 0
+         edema        compare_calibrated +0.073    +0.031    +0.128                 5                 0
+tabletop dr_referable compare_trained    -0.006    -0.018    +0.006                 0                 0
+         edema        compare_trained    -0.003    -0.027    +0.018                 0                 0
+
+=== mixed_sim (exp_phone_mixed_sim) minus mixed (exp_phone_mixed), paired by seed, phone test, image level ===
+      target        metric  mixed_sim  mixed  difference  seeds_above_0  seeds                           per_seed
+dr_referable         auroc      0.942  0.935       0.007              4      5 +0.011 +0.005 -0.003 +0.001 +0.020
+dr_referable patient_auroc      0.931  0.922       0.009              3      5 -0.001 +0.021 +0.005 -0.003 +0.023
+dr_referable   oracle_spec      0.899  0.889       0.009              3      5 +0.044 -0.018 +0.006 -0.032 +0.046
+       edema         auroc      0.963  0.963      -0.001              2      5 -0.002 +0.009 -0.008 +0.001 -0.003
+       edema patient_auroc      0.931  0.934      -0.003              2      5 -0.004 +0.002 -0.014 -0.000 +0.002
+       edema   oracle_spec      0.929  0.921       0.008              3      5 +0.017 +0.039 +0.006 -0.003 -0.018
+
+=== mixed_sim (exp_phone_mixed_sim) minus phone (exp_phone_ceiling), paired by seed, phone test, image level ===
+      target        metric  mixed_sim  phone  difference  seeds_above_0  seeds                           per_seed
+dr_referable         auroc      0.942  0.923       0.019              5      5 +0.022 +0.027 +0.014 +0.017 +0.014
+dr_referable patient_auroc      0.931  0.913       0.017              4      5 +0.025 +0.035 +0.018 -0.006 +0.016
+dr_referable   oracle_spec      0.899  0.868       0.031              5      5 +0.017 +0.082 +0.013 +0.012 +0.030
+       edema         auroc      0.963  0.953       0.010              5      5 +0.004 +0.013 +0.012 +0.013 +0.006
+       edema patient_auroc      0.931  0.912       0.019              5      5 +0.017 +0.031 +0.017 +0.023 +0.007
+       edema   oracle_spec      0.929  0.914       0.015              4      5 +0.009 -0.006 +0.049 +0.019 +0.007

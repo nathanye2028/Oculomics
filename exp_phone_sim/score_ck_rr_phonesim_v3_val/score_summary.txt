@@ -1,0 +1,24 @@
+
+RETRAINED ON A TRANSLATED / SIMULATED TABLETOP SET, SCORED ON THE REAL CAMERAS (referable DR, val split, seeds [0, 1, 2, 3, 4]; threshold fixed on the arm's own tabletop validation split; oracle_spec = specificity where this split's ROC crosses sensitivity 0.85)
+IN-SAMPLE: the tabletop rows are the split that chose each arm's epoch and fixed its threshold, so their AUROC and oracle_spec are optimistic and their threshold columns are left empty; the handheld rows are out of sample.
+arms: canon_only = ck_rr_canon (no phone_sim); canon_phonesim = ck_rr_phonesim_v3 (phone_sim p 0.5, strength 1.0, field phone, profile e556898cb01f)
+                                    auroc               sensitivity               specificity               flagged               oracle_spec              
+                                     mean    min    max        mean    min    max        mean    min    max    mean    min    max        mean    min    max
+camera   protocol   arm                                                                                                                                    
+handheld calibrated canon_only      0.895  0.885  0.920       0.550  0.446  0.594       0.986  0.974  0.992   0.126  0.103  0.144       0.740  0.686  0.860
+                    canon_phonesim  0.893  0.879  0.903       0.590  0.535  0.683       0.978  0.948  0.997   0.140  0.113  0.183       0.767  0.683  0.842
+         trained    canon_only      0.913  0.905  0.931       0.794  0.772  0.822       0.887  0.831  0.927   0.254  0.218  0.305       0.791  0.730  0.857
+                    canon_phonesim  0.909  0.901  0.914       0.794  0.762  0.842       0.838  0.771  0.888   0.293  0.247  0.356       0.764  0.727  0.784
+tabletop calibrated canon_only      0.972  0.965  0.978         NaN    NaN    NaN         NaN    NaN    NaN     NaN    NaN    NaN       0.959  0.944  0.967
+                    canon_phonesim  0.971  0.967  0.976         NaN    NaN    NaN         NaN    NaN    NaN     NaN    NaN    NaN       0.950  0.926  0.964
+         trained    canon_only      0.972  0.965  0.980         NaN    NaN    NaN         NaN    NaN    NaN     NaN    NaN    NaN       0.961  0.944  0.974
+                    canon_phonesim  0.971  0.966  0.976         NaN    NaN    NaN         NaN    NaN    NaN     NaN    NaN    NaN       0.948  0.938  0.966
+
+PAIRED: canon_phonesim minus canon_only, same seed and rows (count = seeds with both)
+                     auroc                     sensitivity                     specificity                     oracle_spec                    
+                      mean    min    max count        mean    min    max count        mean    min    max count        mean    min    max count
+camera   protocol                                                                                                                             
+handheld calibrated -0.002 -0.027  0.015     5        0.04 -0.059  0.109     5      -0.008 -0.042  0.023     5       0.027 -0.125  0.156     5
+         trained    -0.004 -0.030  0.008     5        0.00 -0.050  0.069     5      -0.049 -0.156  0.055     5      -0.028 -0.130  0.052     5
+tabletop calibrated -0.001 -0.007  0.007     5         NaN    NaN    NaN     0         NaN    NaN    NaN     0      -0.009 -0.018  0.007     5
+         trained    -0.001 -0.014  0.008     5         NaN    NaN    NaN     0         NaN    NaN    NaN     0      -0.013 -0.022 -0.002     5

@@ -83,9 +83,20 @@ label-free) can beat it, so it says whether the ranking can reach the IDx-DR box
 at all. Per model x rule: per-patient referral (``referral_outcomes``: refer if
 any gradable eye flags, retake if none is gradable) against the IDx-DR targets.
 
+Two cutoffs per patient for the phone-trained model (``referral.csv`` column
+``cutoff``): ``photo``, the photo threshold above (set on validation photos), and
+``patient``, the same decision with its cutoff set on validation PATIENTS
+(``patient_cutoff.py``: on average ``--target-sens`` of new referable patients reach
+it). A patient's four photos give a healthy patient four chances to be flagged, so the
+photo threshold overshoots sensitivity per patient and gives up specificity; the
+patient cutoff is the one the referral is judged by. Both are stored in the
+checkpoint (``thresholds["trained"]`` and ``thresholds["patient"]``), and the
+validation photos' scores are saved so either can be re-set without a GPU.
+
 Outputs (``--out``): ``results.json``, ``ceiling.csv``, ``referral.csv``,
 ``transfer_gap.csv`` (``test`` = handheld, or tabletop for the home camera),
 ``predictions_<model>.csv`` (file, patient, p_<t>, threshold_<t>),
+``predictions_val_<model>.csv`` (the phone validation photos, same layout),
 ``split_handheld.csv``; mixed runs add ``home_camera.csv``,
 ``predictions_home_<model>.csv`` and ``split_tabletop.csv``. ``--ckpt`` loads
 with ``retinareach.build_from_checkpoint``.
@@ -115,6 +126,8 @@ from dataset import DeviceAug  # noqa: E402
 from fundus_utils import seed_everything, seed_worker  # noqa: E402
 from metadata_model import (_auc, cluster_bootstrap, load_table, operating_point,  # noqa: E402
                             threshold_at_sensitivity)
+from patient_cutoff import patient_cutoff  # noqa: E402
+from patient_rule import patient_scores, photo_frame  # noqa: E402
 from referral_outcomes import RULES, eye_table, patient_outcomes  # noqa: E402
 from retinareach import DEFAULT_BACKBONE, SOURCE_TARGETS, RetinaReachNet, build_from_checkpoint  # noqa: E402
 from train_mbrset import ModelEMA, pick_device, splits_from_file  # noqa: E402
@@ -306,14 +319,17 @@ def predictions_frame(probs: np.ndarray, test, targets: Sequence[str],
     return out
 
 
-def referral_rows(model_name: str, pred: pd.DataFrame, table: pd.DataFrame, a) -> List[dict]:
+def referral_rows(model_name: str, pred: pd.DataFrame, table: pd.DataFrame, a,
+                  cutoff: str = "photo") -> List[dict]:
+    """Per-patient referral at the thresholds in ``pred``; ``cutoff`` names where they
+    were set (``photo``: on validation photos; ``patient``: on validation patients)."""
     rows = []
     for rule in RULES:
         eyes = eye_table(pred, table, rule)
         if eyes is None:
             continue
         o = patient_outcomes(eyes, n_boot=a.n_boot, seed=a.seed)
-        o.update(model=model_name, rule=rule,
+        o.update(model=model_name, rule=rule, cutoff=cutoff,
                  meets_targets=bool(o.get("sensitivity", 0) >= a.target_sens
                                     and o.get("specificity", 0) >= a.target_spec))
         rows.append(o)
@@ -423,11 +439,14 @@ def summarize(d: str, versus: Sequence[str] = ()) -> int:
         f"the test ROC curve crosses the target sensitivity ===")
     say(tab.to_string(float_format=lambda v: f"{v:.3f}"))
     if len(ref):
+        # runs from before the patient cutoff wrote photo-cutoff rows only, without the column
+        ref["cutoff"] = ref["cutoff"].fillna("photo") if "cutoff" in ref else "photo"
         ref["family"] = ref["model"].map(family)
-        g = ref.groupby(["rule", "family"], sort=False)
+        g = ref.groupby(["rule", "cutoff", "family"], sort=False)
         rt = g[["prevalence", "sensitivity", "specificity", "per1000_missed", "per1000_unnecessary"]].mean()
         rt["seeds_meeting_targets"] = g["meets_targets"].sum().astype(int)
-        say("\n=== per patient at the shipped threshold (IDx-DR targets), mean over seeds ===")
+        say("\n=== per patient (IDx-DR targets), mean over seeds; cutoff photo = the shipped threshold, set on "
+            "validation photos; patient = set on validation patients (patient_cutoff.py) ===")
         say(rt.to_string(float_format=lambda v: f"{v:.3f}" if abs(v) <= 1 else f"{v:.1f}"))
     home = load("home_camera.csv")
     if len(home):
@@ -669,12 +688,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for k, t in enumerate(a.targets):
         ok = ~np.isnan(yv[:, k])
         thr[t] = threshold_at_sensitivity(yv[ok, k].astype(int), pv[ok, k], a.target_sens)
+    # the referral is decided per patient (any gradable photo at or above the cutoff), so its
+    # cutoff is set on the validation patients' highest photos as well (patient_cutoff.py)
+    pthr = {t: patient_cutoff(patient_scores(photo_frame(val_ds.df, yv[:, k], pv[:, k]), "any"), a.target_sens)
+            for k, t in enumerate(a.targets)}
+    predictions_frame(pv, val_ds, a.targets, thr).to_csv(os.path.join(a.out, f"predictions_val_{name}.csv"),
+                                                         index=False)
     probs = {name: predict(model, test_loader, dev)}
     home_probs = {name: predict(model, tab_loader, dev)} if tab_loader is not None else {}
     thresholds = {name: thr}
     torch.save({"model": {k: v.cpu() for k, v in model.state_dict().items()},
                 "config": {**model.config(), "image_size": a.image_size},
-                "thresholds": {"trained": thr}, "profiles": {}, "args": vars(a),
+                "thresholds": {"trained": thr, "patient": pthr},
+                "patient_cutoff": {"aggregation": "any", "quantile": "weibull", "target_sens": a.target_sens},
+                "profiles": {}, "args": vars(a),
                 "best_epoch": best_ep, "best_val": best, "phone_sim_profile": phone_sim_info}, a.ckpt)
 
     # ---- the tabletop-trained models on the same phone (and tabletop) test rows #
@@ -721,6 +748,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         pred = predictions_frame(q, test_ds, a.targets, thresholds[m])
         pred.to_csv(os.path.join(a.out, f"predictions_{m}.csv"), index=False)
         ref_rows += referral_rows(m, pred, table, a)
+        if m == name:           # the phone-trained model: the same decision at its patient cutoff
+            ref_rows += referral_rows(m, predictions_frame(q, test_ds, a.targets, pthr), table, a, cutoff="patient")
     for m, q in home_probs.items():
         home_rows += score_rows(m, q, tab_test, a.targets, thresholds[m], a)
         predictions_frame(q, tab_test, a.targets, thresholds[m]).to_csv(
@@ -741,9 +770,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(ceil[["model", "target", "n", "pos_patients", "auroc", "auroc_lo", "auroc_hi", "sensitivity",
                 "specificity", "oracle_spec"]].to_string(index=False, float_format=fmt))
     if len(ref):
-        print(f"\n=== per patient at the shipped threshold (IDx-DR: sens >= {a.target_sens}, "
-              f"spec >= {a.target_spec}) ===")
-        print(ref[["model", "rule", "patients", "retakes", "sensitivity", "specificity",
+        print(f"\n=== per patient (IDx-DR: sens >= {a.target_sens}, spec >= {a.target_spec}); cutoff photo = "
+              f"the shipped threshold, patient = set on validation patients ===")
+        print(ref[["model", "rule", "cutoff", "patients", "retakes", "sensitivity", "specificity",
                    "meets_targets"]].to_string(index=False, float_format=fmt))
     if home_rows:
         print(f"\n=== home camera: tabletop test split ({len(tab_test)} photos), each model at its "
@@ -760,7 +789,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         n.update(tabletop_train=len(tab_train), tabletop_test=len(tab_test))
     results = {"args": vars(a), "model": name, "best_epoch": best_ep, "best_val_mean_auroc": best,
                "split_file_agrees": agrees, "mix_split_file_agrees": tab_agrees, "n": n,
-               "thresholds": thresholds, "compare": compare_info, "phone_sim_profile": phone_sim_info,
+               "thresholds": thresholds, "patient_thresholds": {name: pthr},
+               "compare": compare_info, "phone_sim_profile": phone_sim_info,
                "ceiling": ceil_rows, "referral": ref_rows, "home_camera": home_rows,
                "transfer_gap": gaps,
                "minutes": (time.time() - t0) / 60,
