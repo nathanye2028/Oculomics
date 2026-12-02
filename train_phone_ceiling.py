@@ -89,9 +89,12 @@ Two cutoffs per patient for the phone-trained model (``referral.csv`` column
 (``patient_cutoff.py``: on average ``--target-sens`` of new referable patients reach
 it). A patient's four photos give a healthy patient four chances to be flagged, so the
 photo threshold overshoots sensitivity per patient and gives up specificity; the
-patient cutoff is the one the referral is judged by. Both are stored in the
-checkpoint (``thresholds["trained"]`` and ``thresholds["patient"]``), and the
-validation photos' scores are saved so either can be re-set without a GPU.
+patient cutoff is the one the referral is judged by. A third, ``patient_eye_mean``
+(each eye's gradable photos averaged, the worse eye, its cutoff placed the same way),
+is the pre-registered primary for the next unseen test (REPORT §10.16; dr_referable
+only). All three are stored in the checkpoint (``thresholds["trained"]``,
+``thresholds["patient"]``, ``thresholds["patient_eye_mean"]``), and the validation
+photos' scores are saved so any of them can be re-set without a GPU.
 
 Outputs (``--out``): ``results.json``, ``ceiling.csv``, ``referral.csv``,
 ``transfer_gap.csv`` (``test`` = handheld, or tabletop for the home camera),
@@ -127,7 +130,7 @@ from fundus_utils import seed_everything, seed_worker  # noqa: E402
 from metadata_model import (_auc, cluster_bootstrap, load_table, operating_point,  # noqa: E402
                             threshold_at_sensitivity)
 from patient_cutoff import patient_cutoff  # noqa: E402
-from patient_rule import patient_scores, photo_frame  # noqa: E402
+from patient_rule import patient_scores, photo_frame, refer  # noqa: E402
 from referral_outcomes import RULES, eye_table, patient_outcomes  # noqa: E402
 from retinareach import DEFAULT_BACKBONE, SOURCE_TARGETS, RetinaReachNet, build_from_checkpoint  # noqa: E402
 from train_mbrset import ModelEMA, pick_device, splits_from_file  # noqa: E402
@@ -199,8 +202,57 @@ def mixed_weights(y_tab: np.ndarray, y_phone: np.ndarray, phone_share: float,
 # --------------------------------------------------------------------------- #
 # Stage 1 on the phone (train_retinareach.py's loop, phone images in)
 # --------------------------------------------------------------------------- #
-def fit(a, model, train_loader, val_loader, y_val: np.ndarray, dev, name: str = PHONE, phone_sim=None) -> tuple:
-    """Train ``model`` in place; returns ``(best val mean AUROC, best epoch)``.
+def eye_ids(df: pd.DataFrame) -> np.ndarray:
+    """One id per eye: patient + laterality; a photo without a laterality is its own eye."""
+    lat = df["laterality"] if "laterality" in df.columns else pd.Series(np.nan, index=df.index)
+    has = lat.notna().to_numpy()
+    return np.where(has, df["patient"].astype(str).to_numpy() + "|" + lat.astype(str).to_numpy(),
+                    "file:" + df["file"].astype(str).to_numpy())
+
+
+def eye_level_labels(ds) -> Dict[str, int]:
+    """Give every graded photo its EYE's label (``--eye-labels``): per target, the highest
+    label among the eye's graded photos. A photo with no label for a target (ungraded)
+    keeps none: an unreadable photo is never taught to look referable. Rewrites
+    ``ds.labels`` in place, before any loader copies the dataset; returns how many photo
+    labels changed per target.
+
+    Why: in mBRSET 21.5 % of referable eyes with two photos have one photo graded not
+    referable (REPORT §10.16). Photo labels teach the model that such a photo is healthy,
+    and the patients it then misses are the ones whose disease shows in one photo."""
+    y = ds.label_array()
+    eye = eye_ids(ds.df)
+    out = y.copy()
+    changed = {}
+    for k, t in enumerate(ds._rr_targets):
+        top = pd.Series(y[:, k]).groupby(eye).transform("max").to_numpy()   # NaN-skipping
+        keep = np.isnan(y[:, k])
+        out[:, k] = np.where(keep, np.nan, top)
+        changed[t] = int((~keep & (out[:, k] != y[:, k])).sum())
+    ds.labels = torch.as_tensor(out, dtype=ds.labels.dtype)
+    return changed
+
+
+SELECTIONS = ("photo", "patient_eye_mean")
+
+
+def patient_eye_mean_auroc(df: pd.DataFrame, y: np.ndarray, p: np.ndarray) -> float:
+    """Per-patient AUROC of the eye-mean score (the pre-registered rule's score) on the
+    patients in ``df`` with a gradable photo and a grade; NaN with one class."""
+    per = patient_scores(photo_frame(df, y, p), "eye_mean")
+    ok = per["gradable"].astype(bool) & per["truth"].notna() & per["score"].notna()
+    t = per.loc[ok, "truth"].astype(int).to_numpy()
+    if len(np.unique(t)) < 2:
+        return float("nan")
+    return float(_auc(t, per.loc[ok, "score"].to_numpy()))
+
+
+def fit(a, model, train_loader, val_loader, y_val: np.ndarray, dev, name: str = PHONE, phone_sim=None,
+        val_df: Optional[pd.DataFrame] = None) -> tuple:
+    """Train ``model`` in place; returns ``(best validation score, best epoch)``.
+    The score is ``--select``'s: ``photo`` = mean photo-level AUROC over the source
+    targets; ``patient_eye_mean`` = per-patient eye-mean AUROC for referable DR on the
+    validation patients (``val_df``), the quantity the referral is judged by.
     ``phone_sim``: the loader yields :func:`views_collate` batches and the tabletop
     photos are re-rendered before the device-side augmentation."""
     nS = len(model.source_targets)
@@ -218,8 +270,17 @@ def fit(a, model, train_loader, val_loader, y_val: np.ndarray, dev, name: str = 
         opt, [torch.optim.lr_scheduler.LinearLR(opt, start_factor=0.1, total_iters=warm), cos],
         milestones=[warm]) if warm > 0 else cos)
 
+    select = getattr(a, "select", "photo")
+    if select == "patient_eye_mean":
+        if val_df is None or "dr_referable" not in model.source_targets:
+            raise ValueError("--select patient_eye_mean needs the validation table and a dr_referable head")
+        k_ref = list(model.source_targets).index("dr_referable")
+    score_name = "val patient eye-mean AUROC" if select == "patient_eye_mean" else "val mean AUROC"
+
     def val_score(m) -> float:
         pv = predict(m, val_loader, dev)[:, :nS]
+        if select == "patient_eye_mean":
+            return patient_eye_mean_auroc(val_df, y_val[:, k_ref], pv[:, k_ref])
         aucs = [_auc(y[~np.isnan(y)].astype(int), q[~np.isnan(y)])
                 for y, q in zip(y_val[:, :nS].T, pv.T) if len(np.unique(y[~np.isnan(y)])) == 2]
         aucs = [x for x in aucs if x == x]
@@ -264,7 +325,7 @@ def fit(a, model, train_loader, val_loader, y_val: np.ndarray, dev, name: str = 
         else:
             since += 1
         print(f"  epoch {ep:3d}/{a.epochs} loss={float(run) / max(nb, 1):.4f} "
-              f"val mean AUROC={v:.4f} [{time.time() - te:.0f}s]{tag}", flush=True)
+              f"{score_name}={v:.4f} [{time.time() - te:.0f}s]{tag}", flush=True)
         sched.step()
         if a.patience and since >= a.patience:
             print(f"  early stop: no val gain for {a.patience} epochs")
@@ -272,7 +333,7 @@ def fit(a, model, train_loader, val_loader, y_val: np.ndarray, dev, name: str = 
     if best_state is None:          # val AUROC undefined every epoch: keep the last weights
         best_state = {k: t.detach().cpu().clone()
                       for k, t in (ema.ema if ema is not None else model).state_dict().items()}
-        print("[warn] val AUROC was never defined; keeping the final weights")
+        print(f"[warn] {score_name} was never defined; keeping the final weights")
     model.load_state_dict(best_state)
     model.eval()
     return best, best_ep
@@ -334,6 +395,23 @@ def referral_rows(model_name: str, pred: pd.DataFrame, table: pd.DataFrame, a,
                                     and o.get("specificity", 0) >= a.target_spec))
         rows.append(o)
     return rows
+
+
+def eye_mean_rows(model_name: str, q: np.ndarray, test, targets: Sequence[str],
+                  pthr_eye: Dict[str, float], a) -> List[dict]:
+    """Per-patient referral by the pre-registered primary (REPORT §10.16): patient score =
+    the worse eye's mean over its gradable photos, referred at or above ``pthr_eye``
+    (set on the validation patients' eye-mean scores). Referable DR only."""
+    t = "dr_referable"
+    if t not in targets or pthr_eye.get(t) is None or pthr_eye[t] != pthr_eye[t]:
+        return []
+    k = list(targets).index(t)
+    per = patient_scores(photo_frame(test.df, test.label_array()[:, k], q[:, k]), "eye_mean")
+    o = refer(per, pthr_eye[t], n_boot=a.n_boot, seed=a.seed)
+    o.update(model=model_name, rule=t, cutoff="patient_eye_mean",
+             meets_targets=bool(o.get("sensitivity", 0) >= a.target_sens
+                                and o.get("specificity", 0) >= a.target_spec))
+    return [o]
 
 
 def gap_rows(model_name: str, probs: Dict[str, np.ndarray], test, targets: Sequence[str],
@@ -446,7 +524,8 @@ def summarize(d: str, versus: Sequence[str] = ()) -> int:
         rt = g[["prevalence", "sensitivity", "specificity", "per1000_missed", "per1000_unnecessary"]].mean()
         rt["seeds_meeting_targets"] = g["meets_targets"].sum().astype(int)
         say("\n=== per patient (IDx-DR targets), mean over seeds; cutoff photo = the shipped threshold, set on "
-            "validation photos; patient = set on validation patients (patient_cutoff.py) ===")
+            "validation photos; patient = set on validation patients (patient_cutoff.py); patient_eye_mean = "
+            "worse eye's photo mean, set the same way: the pre-registered primary (REPORT §10.16) ===")
         say(rt.to_string(float_format=lambda v: f"{v:.3f}" if abs(v) <= 1 else f"{v:.1f}"))
     home = load("home_camera.csv")
     if len(home):
@@ -527,6 +606,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--warmup-epochs", type=int, default=2)
     p.add_argument("--dropout", type=float, default=0.2)
     p.add_argument("--imbalance", default="sampler", choices=["sampler", "none"])
+    p.add_argument("--eye-labels", action="store_true",
+                   help="train every graded photo on its eye's label (highest over the eye's graded photos) "
+                        "instead of its own; ungraded photos stay unlabelled (REPORT §10.17)")
+    p.add_argument("--select", default="photo", choices=SELECTIONS,
+                   help="the validation score that picks the epoch: photo = mean photo AUROC over the "
+                        "targets (as before); patient_eye_mean = per-patient eye-mean AUROC for referable DR")
     p.add_argument("--ema-decay", type=float, default=0.999,
                    help="default = the Canon sweep's (run_retinareach.sh EXTRA)")
     p.add_argument("--amp", dest="amp", action="store_true", default=None)
@@ -655,6 +740,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                  f"{len(phone_sim.profile)} bank rows) with probability {a.mix_sim_p:g}, from the whole FOV at "
                  f"{phone_sim_info['train_size']} px" if phone_sim is not None else ""))
 
+    eye_label_changes = None
+    if a.eye_labels:
+        # before the sampler weights and the loaders: both read the training labels
+        eye_label_changes = {"phone": eye_level_labels(train_ds)}
+        if tab_train is not None:
+            eye_label_changes["tabletop"] = eye_level_labels(tab_train)
+        print(f"[data] --eye-labels: graded training photos carry their eye's label; photo labels "
+              f"changed per target: {eye_label_changes}")
     g = torch.Generator(); g.manual_seed(a.seed)
     dl = lambda d, **kw: DataLoader(d, batch_size=a.batch_size, num_workers=a.num_workers,
                                     worker_init_fn=seed_worker, pin_memory=dev.type == "cuda", **kw)
@@ -678,8 +771,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # ---- train (phone photos, plus the tabletop's when mixed) --------------- #
     model = RetinaReachNet(a.targets, (), backbone=a.backbone, pretrained=not a.no_pretrained,
                            dropout=a.dropout).to(dev)
-    best, best_ep = fit(a, model, train_loader, val_loader, val_ds.label_array(), dev, name, phone_sim)
-    print(f"[train] selected epoch {best_ep} (val mean AUROC {best:.4f})")
+    best, best_ep = fit(a, model, train_loader, val_loader, val_ds.label_array(), dev, name, phone_sim,
+                        val_df=val_ds.df)
+    print(f"[train] selected epoch {best_ep} ({'val patient eye-mean AUROC' if a.select == 'patient_eye_mean' else 'val mean AUROC'} {best:.4f})")
 
     # thresholds on the phone's own validation split: the phone is this model's home
     pv = predict(model, val_loader, dev)
@@ -692,6 +786,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # cutoff is set on the validation patients' highest photos as well (patient_cutoff.py)
     pthr = {t: patient_cutoff(patient_scores(photo_frame(val_ds.df, yv[:, k], pv[:, k]), "any"), a.target_sens)
             for k, t in enumerate(a.targets)}
+    # the pre-registered primary since 29 November (REPORT §10.16): each eye's gradable photos
+    # averaged, the worse eye, the cutoff placed the same way on the validation patients
+    pthr_eye = {t: patient_cutoff(patient_scores(photo_frame(val_ds.df, yv[:, k], pv[:, k]), "eye_mean"),
+                                  a.target_sens) for k, t in enumerate(a.targets)}
     predictions_frame(pv, val_ds, a.targets, thr).to_csv(os.path.join(a.out, f"predictions_val_{name}.csv"),
                                                          index=False)
     probs = {name: predict(model, test_loader, dev)}
@@ -699,10 +797,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     thresholds = {name: thr}
     torch.save({"model": {k: v.cpu() for k, v in model.state_dict().items()},
                 "config": {**model.config(), "image_size": a.image_size},
-                "thresholds": {"trained": thr, "patient": pthr},
-                "patient_cutoff": {"aggregation": "any", "quantile": "weibull", "target_sens": a.target_sens},
+                "thresholds": {"trained": thr, "patient": pthr, "patient_eye_mean": pthr_eye},
+                "patient_cutoff": {"aggregation": {"patient": "any", "patient_eye_mean": "eye_mean"},
+                                   "primary": "patient_eye_mean", "quantile": "weibull",
+                                   "target_sens": a.target_sens},
                 "profiles": {}, "args": vars(a),
-                "best_epoch": best_ep, "best_val": best, "phone_sim_profile": phone_sim_info}, a.ckpt)
+                "best_epoch": best_ep, "best_val": best, "selection": a.select,
+                "eye_label_changes": eye_label_changes, "phone_sim_profile": phone_sim_info}, a.ckpt)
 
     # ---- the tabletop-trained models on the same phone (and tabletop) test rows #
     compare_info = {}
@@ -750,6 +851,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ref_rows += referral_rows(m, pred, table, a)
         if m == name:           # the phone-trained model: the same decision at its patient cutoff
             ref_rows += referral_rows(m, predictions_frame(q, test_ds, a.targets, pthr), table, a, cutoff="patient")
+            ref_rows += eye_mean_rows(m, q, test_ds, a.targets, pthr_eye, a)
     for m, q in home_probs.items():
         home_rows += score_rows(m, q, tab_test, a.targets, thresholds[m], a)
         predictions_frame(q, tab_test, a.targets, thresholds[m]).to_csv(
@@ -771,7 +873,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "specificity", "oracle_spec"]].to_string(index=False, float_format=fmt))
     if len(ref):
         print(f"\n=== per patient (IDx-DR: sens >= {a.target_sens}, spec >= {a.target_spec}); cutoff photo = "
-              f"the shipped threshold, patient = set on validation patients ===")
+              f"the shipped threshold, patient = set on validation patients, patient_eye_mean = worse eye's "
+              f"photo mean set the same way (pre-registered primary) ===")
         print(ref[["model", "rule", "cutoff", "patients", "retakes", "sensitivity", "specificity",
                    "meets_targets"]].to_string(index=False, float_format=fmt))
     if home_rows:
@@ -787,9 +890,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     n = {"train": len(train_ds), "val": len(val_ds), "test": len(test_ds)}
     if tab_train is not None:
         n.update(tabletop_train=len(tab_train), tabletop_test=len(tab_test))
-    results = {"args": vars(a), "model": name, "best_epoch": best_ep, "best_val_mean_auroc": best,
+    results = {"args": vars(a), "model": name, "best_epoch": best_ep,
+               "best_val_mean_auroc": best if a.select == "photo" else None,
+               "selection": a.select, "best_val_score": best, "eye_label_changes": eye_label_changes,
                "split_file_agrees": agrees, "mix_split_file_agrees": tab_agrees, "n": n,
                "thresholds": thresholds, "patient_thresholds": {name: pthr},
+               "patient_eye_mean_thresholds": {name: pthr_eye},
                "compare": compare_info, "phone_sim_profile": phone_sim_info,
                "ceiling": ceil_rows, "referral": ref_rows, "home_camera": home_rows,
                "transfer_gap": gaps,

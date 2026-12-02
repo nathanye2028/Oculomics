@@ -27,6 +27,10 @@
 # fit's; its bank must be the sweep's handheld train split), SIM_P=1.0 (share of Canon draws
 # re-rendered), SIM_OUT=exp_phone_mixed_sim, SIM_CK=ck_phone_mixed_sim (a fresh pair for
 # another PROFILE or SIM_P: a finished seed is skipped whatever it was trained with).
+# SPLIT_FILE: one phone split for every seed instead of $RR/seed<s>/split_handheld.csv --
+# the pre-registered lockbox (REPORT §10.16, make_lockbox_split.py); it also drops the
+# Canon comparison (that sweep's checkpoints were scored on the old phone split). Use fresh
+# OUT / MIX_OUT / SIM_OUT / CK dirs for it.
 # Idempotent: a run whose results.json exists is skipped.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -50,6 +54,8 @@ SIZE=${SIZE:-384}
 EPOCHS=${EPOCHS:-30}
 WORKERS=${WORKERS:-5}
 EXTRA=${EXTRA:-}
+SPLIT_FILE=${SPLIT_FILE:-}
+[ -z "$SPLIT_FILE" ] || [ -f "$SPLIT_FILE" ] || { echo "[fatal] SPLIT_FILE not found: $SPLIT_FILE"; exit 1; }
 if [ -n "$B" ]; then MODES=${MODES:-phone mixed}; else MODES=${MODES:-phone}; fi
 PY=.venv/bin/python
 SEEDS=("$@"); [ ${#SEEDS[@]} -eq 0 ] && SEEDS=(0 1 2 3 4)
@@ -66,9 +72,11 @@ mkdir -p "$OUT" "$CK"
 
 for s in "${SEEDS[@]}"; do
   SPLIT=(); CMP=()
-  if [ -f "$RR/seed$s/split_handheld.csv" ]; then SPLIT=(--split-file "$RR/seed$s/split_handheld.csv")
+  if [ -n "$SPLIT_FILE" ]; then SPLIT=(--split-file "$SPLIT_FILE")
+  elif [ -f "$RR/seed$s/split_handheld.csv" ]; then SPLIT=(--split-file "$RR/seed$s/split_handheld.csv")
   else echo "[note] no $RR/seed$s/split_handheld.csv: recomputing the phone split (seed 42)"; fi
-  if [ -f "$CKRR/seed$s.pt" ]; then CMP=(--compare "$CKRR/seed$s.pt")
+  if [ -n "$SPLIT_FILE" ]; then echo "[note] SPLIT_FILE set: no Canon comparison"
+  elif [ -f "$CKRR/seed$s.pt" ]; then CMP=(--compare "$CKRR/seed$s.pt")
   else echo "[note] no $CKRR/seed$s.pt: no transfer gap for seed $s"; fi
   for mode in $MODES; do
     MIX=()

@@ -145,7 +145,15 @@ def test_summary_and_rerun_from_saved_predictions(tmp_path):
     res = pd.read_csv(out / "cutoff.csv")
     assert len(res) == 2 * 2 * 6 and set(res.arm) == {"phone", "mixed"}
     txt = (out / "cutoff_summary.txt").read_text()
-    assert "--- phone ---" in txt and "--- mixed ---" in txt and "minus photo" in txt and "photo -> patient" in txt
+    assert "--- phone ---" in txt and "--- mixed ---" in txt and "minus photo" in txt
+    # judged by the pre-registered primary (29 Nov): eye_mean, arm mixed
+    assert "photo -> patient_eye_mean" in txt and "PRIMARY patient_eye_mean (the pre-registered arm)" in txt
+    assert txt.count("PRIMARY patient_eye_mean") == 2
+    old = tmp_path / "old"                                                 # the 28 Nov reading, on request
+    assert pc.main(["--from-predictions", str(f), "--n-boot", "5", "--repeats", "2", "--primary", "patient",
+                    "--out", str(old)]) == 0
+    assert "photo -> patient\n" in (old / "cutoff_summary.txt").read_text()
+    pd.testing.assert_frame_equal(pd.read_csv(old / "cutoff.csv"), res)   # the label changes nothing else
     assert "CHECKS" not in txt                                             # no checks.csv beside these predictions
     with pytest.raises(SystemExit, match="repeat"):
         pc.main(["--from-predictions", str(f), str(f), "--n-boot", "5", "--out", str(tmp_path / "dup")])
@@ -167,9 +175,12 @@ def test_rescoring_a_phone_ceiling_run_end_to_end(tmp_path):
     # the trainer now keeps the validation photos' scores and both cutoffs
     assert (run / "predictions_val_phone.csv").exists()
     saved = torch.load(ck, map_location="cpu", weights_only=False)
-    assert set(saved["thresholds"]) == {"trained", "patient"} and saved["patient_cutoff"]["aggregation"] == "any"
+    assert set(saved["thresholds"]) == {"trained", "patient", "patient_eye_mean"}
+    assert saved["patient_cutoff"]["aggregation"] == {"patient": "any", "patient_eye_mean": "eye_mean"}
+    assert saved["patient_cutoff"]["primary"] == "patient_eye_mean"
     ref = pd.read_csv(run / "referral.csv")
-    assert set(ref.cutoff) == {"photo", "patient"}
+    assert set(ref.cutoff) == {"photo", "patient", "patient_eye_mean"}
+    assert set(ref[ref.cutoff == "patient_eye_mean"].rule) == {"dr_referable"}
 
     out = tmp_path / "cutoff"
     assert pc.main(["--runs", str(tmp_path / "exp_phone_ceiling"), "--device", "cpu", "--num-workers", "0",
@@ -185,9 +196,12 @@ def test_rescoring_a_phone_ceiling_run_end_to_end(tmp_path):
     res = pd.read_csv(out / "cutoff.csv").set_index("rule")
     assert res.loc["photo"].threshold == pytest.approx(saved["thresholds"]["trained"]["dr_referable"])
     assert res.loc["patient"].threshold == pytest.approx(saved["thresholds"]["patient"]["dr_referable"], abs=1e-6)
-    # the in-run patient rows and the rescoring agree patient for patient
-    mine = ref[(ref.cutoff == "patient") & (ref.rule == "dr_referable")].iloc[0]
-    assert [int(mine[k]) for k in ("tp", "fn", "fp", "tn")] == [int(res.loc["patient"][k]) for k in ("tp", "fn", "fp", "tn")]
+    assert res.loc["patient_eye_mean"].threshold == pytest.approx(
+        saved["thresholds"]["patient_eye_mean"]["dr_referable"], abs=1e-6)
+    # the in-run patient rows and the rescoring agree patient for patient, both rules
+    for rule in ("patient", "patient_eye_mean"):
+        mine = ref[(ref.cutoff == rule) & (ref.rule == "dr_referable")].iloc[0]
+        assert [int(mine[k]) for k in ("tp", "fn", "fp", "tn")] == [int(res.loc[rule][k]) for k in ("tp", "fn", "fp", "tn")]
     txt = (out / "cutoff_summary.txt").read_text()
     assert "CHECKS" in txt and "1/1 runs" in txt
     assert ceiling(["--summarize", str(tmp_path / "exp_phone_ceiling")]) == 0

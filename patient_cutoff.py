@@ -35,7 +35,7 @@ phone validation split, these models' home camera, unless stated)
 ---------------------------------------------------------------------------------
 photo             the cutoff in use: any gradable photo >= the photo-level cutoff stored
                   in the checkpoint (``referral_outcomes.py``'s rule; the reference)
-patient           PRIMARY. The same decision -- any gradable photo >= the cutoff, i.e.
+patient           primary of the 28 November run. The same decision -- any gradable photo >= the cutoff, i.e.
                   the patient's highest photo -- with the cutoff placed on validation
                   patients so that on average ``--target-sens`` of NEW referable
                   patients reach it (:func:`cutoff_at`: the Weibull plotting position,
@@ -43,7 +43,9 @@ patient           PRIMARY. The same decision -- any gradable photo >= the cutoff
                   interpolated; the plain "highest cutoff the validation patients
                   pass" rule falls ~1 point short on new patients at n = 36)
 patient_eye_mean  each eye's gradable photos averaged, the worse eye: the patient's
-                  repeat photos of one eye read as one measurement; cutoff as above
+                  repeat photos of one eye read as one measurement; cutoff as above.
+                  PRE-REGISTERED PRIMARY (29 November, REPORT §10.16) for the next
+                  unseen test, arm ``mixed`` (``--primary`` / ``--primary-arm``)
 patient_crossfit  the primary rule with every labelled phone patient informing the
                   cutoff: the test patients in ``--folds`` patient folds (stratified by
                   truth, ``--repeats`` random assignments, averaged); each fold judged
@@ -87,6 +89,11 @@ from metadata_model import threshold_at_sensitivity  # noqa: E402
 from patient_rule import oracle_spec, patient_scores, photo_frame, refer  # noqa: E402
 
 PRIMARY = "dr_referable"
+# Fixed 29 November 2026, before any model was trained on the lockbox split (REPORT §10.16):
+# the rule and the arm the next unseen phone test is judged by. 28 November's run judged
+# "patient" (pass --primary patient to read it the way it was read).
+PREREGISTERED = "patient_eye_mean"
+PREREGISTERED_ARM = "mixed"
 QUANTILES = ("weibull", "plain")
 RUNS = ("exp_phone_ceiling", "exp_phone_mixed", "exp_phone_mixed_sim")
 ORDER = ("photo", "patient", "patient_eye_mean", "patient_crossfit")
@@ -246,7 +253,7 @@ def _rule_order(r: str) -> Tuple[int, str]:
 
 
 def summarise(res: pd.DataFrame, checks: Optional[pd.DataFrame], target_sens: float, target_spec: float,
-              quantile: str = "weibull") -> str:
+              quantile: str = "weibull", primary: str = PREREGISTERED, primary_arm: str = PREREGISTERED_ARM) -> str:
     fmt = lambda v: f"{v:.3f}" if abs(v) <= 1 else f"{v:.1f}"
     seeds = sorted(res["seed"].unique().tolist())
     lines = [f"PER-PATIENT CUTOFF, referable DR in any eye, phone test split (seeds {seeds}; targets "
@@ -283,14 +290,21 @@ def summarise(res: pd.DataFrame, checks: Optional[pd.DataFrame], target_sens: fl
             p = pd.DataFrame(pr).set_index("rule")
             p = p.loc[sorted(p.index, key=_rule_order)]
             lines += [f"each rule minus photo, paired by seed (same patients):", p.to_string(float_format=lambda v: f"{v:+.3f}")]
-        per_seed = r[r["rule"].isin(["photo", "patient"])].pivot_table(
+        if primary in set(r["rule"]):
+            q = r[r["rule"] == primary]
+            se, sp = q["sensitivity"].mean(), q["specificity"].mean()
+            tag = " (the pre-registered arm)" if arm == primary_arm else ""
+            lines.append(f"PRIMARY {primary}{tag}: mean sensitivity {se:.3f}, specificity {sp:.3f} -> "
+                         f"{'meets' if se >= target_sens and sp >= target_spec else 'does not meet'} both targets "
+                         f"({int(q['meets_targets'].sum())}/{len(q)} seeds meet both, reported, not judged)")
+        per_seed = r[r["rule"].isin(["photo", primary])].pivot_table(
             index="seed", columns="rule", values=["tp", "fn", "fp", "tn"], aggfunc="first")
-        if len(per_seed) and {"photo", "patient"} <= set(per_seed.columns.get_level_values(1)):
-            lines.append("per seed, patients TP / FN / FP / TN: photo -> patient")
+        if len(per_seed) and {"photo", primary} <= set(per_seed.columns.get_level_values(1)):
+            lines.append(f"per seed, patients TP / FN / FP / TN: photo -> {primary}")
             for s, row in per_seed.iterrows():
                 cnt = lambda rule: " / ".join(str(int(row[(k, rule)])) if row[(k, rule)] == row[(k, rule)] else "-"
                                               for k in ("tp", "fn", "fp", "tn"))
-                lines.append(f"  seed {s}: {cnt('photo')}  ->  {cnt('patient')}")
+                lines.append(f"  seed {s}: {cnt('photo')}  ->  {cnt(primary)}")
     if checks is not None and len(checks):
         c = checks
         lines += ["\nCHECKS (re-scored photos against what each run saved):",
@@ -419,6 +433,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                    help="where the patient cutoff sits (weibull: on target for new patients on average)")
     p.add_argument("--margins", type=float, nargs="*", default=[0.875, 0.90],
                    help="higher validation sensitivities to place the primary rule at, for the margin table")
+    p.add_argument("--primary", default=PREREGISTERED,
+                   help="the rule the summary judges (pre-registered 29 Nov: patient_eye_mean; the 28 Nov run: patient)")
+    p.add_argument("--primary-arm", default=PREREGISTERED_ARM, help="the pre-registered arm (mixed)")
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--repeats", type=int, default=20)
     p.add_argument("--n-boot", type=int, default=1000)
@@ -447,7 +464,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         raise SystemExit(f"[fatal] {int(dup.sum())} photo rows repeat an arm, seed and split (a run given twice?)")
     res = evaluate(pred, a.target_sens, a.target_spec, a.margins, a.folds, a.repeats, a.n_boot, a.quantile)
     res.to_csv(os.path.join(a.out, "cutoff.csv"), index=False)
-    txt = summarise(res, checks, a.target_sens, a.target_spec, a.quantile)
+    txt = summarise(res, checks, a.target_sens, a.target_spec, a.quantile, a.primary, a.primary_arm)
     print(txt)
     with open(os.path.join(a.out, "cutoff_summary.txt"), "w") as f:
         f.write(txt + "\n")
