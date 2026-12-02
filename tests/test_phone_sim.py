@@ -1786,3 +1786,29 @@ def test_trainer_check_and_score_with_phone_sim(tmp_path, monkeypatch):
     v = pd.read_csv(tmp_path / "score_val" / "score.csv")
     tab = v[v.camera == "tabletop"]                           # the split that chose the epoch and threshold
     assert tab.in_sample.all() and tab.sensitivity.isna().all() and not v[v.camera == "handheld"].in_sample.any()
+
+
+def test_fit_bank_can_come_from_a_split_file(tmp_path, monkeypatch, capsys):
+    """--target-split-file: the bank is the file's train split (the lockbox), not the recomputed one."""
+    import types
+    import metadata_model, brset_dataset, train_retinareach
+    df = pd.DataFrame({"file": [f"{p}.{k}.jpg" for p in range(1, 21) for k in (1, 2)],
+                       "patient": [str(p) for p in range(1, 21) for _ in (1, 2)],
+                       "dr_referable": [p % 3 == 0 for p in range(1, 21) for _ in (1, 2)]})
+    parts = {str(p): ("test" if p <= 4 else "val" if p <= 7 else "train") for p in range(1, 21)}
+    split = tmp_path / "split.csv"
+    df.assign(split=df["patient"].map(parts))[["file", "patient", "split"]].to_csv(split, index=False)
+    monkeypatch.setattr(metadata_model, "load_table", lambda root, ds: (df.copy(), None))
+    monkeypatch.setattr(brset_dataset, "load_any", lambda root, ds: {"images_dir": str(tmp_path)})
+    monkeypatch.setattr(train_retinareach, "MultiTargetDataset", lambda d, *a, **k: types.SimpleNamespace(df=d))
+    got = ps.split_dataset("root", "mbrset", 64, part="train", split_file=str(split)).df
+    assert set(got["patient"]) == {str(p) for p in range(8, 21)}          # exactly the file's train patients
+    a = types.SimpleNamespace(target_dir=None, target_root="root", target_dataset="mbrset", split_seed=42,
+                              select="all", strat_target="dr_referable", target_split_file=str(split))
+    assert set(ps._target(a, 64, "train").df["file"]) == set(got["file"])
+    a.target_split_file = None                                            # without it: the recomputed split
+    assert len(ps._target(a, 64, "train").df) > 0
+    assert ps._sha256(str(split)) == __import__("hashlib").sha256(split.read_bytes()).hexdigest()
+    with pytest.raises(SystemExit) as e:                                  # the option is on fit's command line
+        ps.main(["fit", "--help"])
+    assert e.value.code == 0 and "--target-split-file" in capsys.readouterr().out
