@@ -12,6 +12,7 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - Grader labels against self-labels: not shown (3 of 5 runs). Borderline against random: no evidence it helps (1 and 2 of 5); borderline was worse.
   - Drift guard: no false holds on the stationary stream; held the step's own chunk in 4 of 5 runs; passes its reading, though its end point ties shallow + em2 in four of five runs.
   - On the stream's own patients, random graded labels decided as the frozen device did (31 against 32 referable patients missed per run): releases came late, so the gain shows only on the held-out patients at the end.
+  - Checked afterwards (aggregate tables, Slurm logs): three of the four floor dips with random labels came from models that ranked the held-out patients better than the frozen device but referred 2-8 fewer of them; one was a ranking loss. In 15 of the 17 runs with a released model, it referred fewer held-out patients than the frozen device (3-4 points fewer on average). All five runs share the same held-out patients and stream pool, so they vary models and streams, not patients. The guard differs from shallow + em2 by one patient even without a hold (its own calibration order).
 
 - First dress rehearsal (seed 0, the original cutoff rules; development data):
   - No label-free arm improved the ranking; AdaBN's sensitivity collapse reproduced (0.806 -> 0.583).

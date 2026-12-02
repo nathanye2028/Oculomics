@@ -2461,8 +2461,13 @@ than trying further changes on the same 130 validation patients.
 **Test-split result (1 December; jobs 5132231-5132235, seeds 0-4, one stream order each).** The
 design amended on 29 November, audit 10 patients per chunk, read once against the reading above
 (`exp_stream_val/readings.py` on `exp_stream/`, aggregate tables only, gitignored). Held out: the
-old test split, 257 patients per run, 55 referable, so one referable patient is 0.018. That split
-is development data since §10.16, but no setting of this experiment was chosen on it. The 258
+old test split, 257 patients per run, 55 referable, so one referable patient is 0.018 (258 in the
+split, 257 with a gradable photo and a grade). That split is development data since §10.16. No
+setting introduced for this experiment (cutoff rule, hold, gate, audit size) was chosen on it, but
+the checkpoints and the label-free methods come from earlier rounds. All five runs score the same
+held-out patients and draw their stream from the same 645 patients. They differ in the
+checkpoint's training seed, the stream order and who is graded, so "4 of 5 runs" counts variation
+in models and streams, not in patients. The 258
 lockbox patients were excluded (fingerprint checked) and were not scored, graded or trained on. As
 shipped: sensitivity 0.800, specificity 0.822, oracle specificity 0.717 (mean of five; per run
 sensitivity 0.764-0.855, so no run starts below the floor). Last chunk, mean of five runs:
@@ -2478,24 +2483,37 @@ sensitivity 0.764-0.855, so no run starts below the floor). Last chunk, mean of 
 | `label_active` | 0.760 / 0.838 / 0.729 | 0.731 / 0.854 / 0.737 | 2, 2 | 3, 3 |
 
 1. *Improves with use:* `label_random` only, in 4 of 5 runs in both scenarios (specificity +0.037
-   and +0.030, oracle specificity +0.070 and +0.051, mean). AdaBN raised both in 3 of 5 while
-   losing 0.14 sensitivity.
+   and +0.030, oracle specificity +0.070 and +0.051, mean). Part of the specificity gain is the
+   referral shortfall described under reading 2, but the threshold-free ranking rose too: patient
+   AUROC was above `frozen`'s in 8 of the 9 runs in which `label_random` released a model (mean
+   +0.022). Stationary seed 3 never released, so that run stays the shipped device. AdaBN raised
+   both in 3 of 5 while losing 0.14 sensitivity.
 2. *Does no harm:* no updating arm passes except the em2 pair, which hold the floor but give up 0.21
    specificity. `label_random` keeps mean last-chunk sensitivity within one referable patient of
    `frozen` (-0.004 and -0.007), but falls below the floor in 2 of 5 runs per scenario (0.727-0.745,
    one or two of 55 referable patients short; seed 0's shipped device is itself one patient above
    the floor). `label_active` falls further (mean -0.040 and -0.069, 3 of 5 runs below, lowest
    0.655). Self-training dips below in 1 and 2 runs. No arm meets both targets (0.85 / 0.825).
+   Three of `label_random`'s four dips are not ranking losses. In those runs (seeds 2 and 4 on the
+   step, seed 4 stationary) the released model ranked the held-out patients better than `frozen`
+   (higher patient AUROC and oracle specificity) but referred 2-8 fewer of them. The fourth (seed 0,
+   stationary) is a ranking loss. Across the 17 runs in which a labelled arm released a model, the
+   released model referred fewer held-out patients than `frozen` in 15 (mean 3-4 points fewer). The
+   referral share set on the stream does not carry over exactly to the held-out patients, as in the
+   validation rehearsal.
 3. *A grader's labels or the model's own:* `label_random` minus `selftrain` in oracle specificity is
    above 0 in 3 of 5 runs per scenario, so not shown, although the mean favours labels (+0.032,
    +0.051).
 4. *Borderline or random patients:* 1 of 5 and 2 of 5. No evidence that choosing whom to grade
    helps; here borderline picks did worse (mean sensitivity 0.036 and 0.062 lower than random).
 5. *Guard:* no holds on the stationary stream (0 of 5). On the step it held the step's own chunk
-   (4) in 4 of 5 runs. Its last-chunk sensitivity was at least `shallow_em2`'s in 5 of 5 at no
-   specificity cost (+0.004 specificity), so it passes as written; but four of the five are ties,
-   and in the fifth the guard is one referable patient ahead. Its effect is the held chunk, not a
-   different end point.
+   (4) in 4 of 5 runs. In two of those it alarmed again at chunk 5 and re-baselined on the new
+   clinic. Its last-chunk sensitivity was at least `shallow_em2`'s in 5 of 5 at no
+   specificity cost (+0.004 specificity), so it passes as written. But four of the five are ties,
+   and in the fifth the guard is one referable patient ahead. The two arms differ by that much even
+   without a hold (stationary seed 1, one patient the other way), because the guard recalibrates in
+   its own seeded random order. A one-patient difference from `shallow_em2` is therefore noise. The
+   guard's effect is the held chunk, not a different end point.
 6. *Audit monitor:* alarms only on AdaBN (1 of 5 runs per scenario, first at chunks 4 and 6). The
    labelled arms' held-out dips of one or two patients did not show in the audit.
 
@@ -2503,7 +2521,7 @@ Beside the readings. On the stream's own patients, as decided at the time (prequ
 stream), `label_random` matched the frozen device (sensitivity 0.797 against 0.792, specificity
 0.846-0.849 against 0.846; 31 against 32 referable patients missed per run). Releases came late:
 chunks were held in 37 % (stationary) and 60 % (step) of cases until the audit had 8 referable
-patients, and 37 % and 27 % of candidates were accepted. The gain therefore shows on the held-out
+patients, and the gate then accepted 11 of 19 and 8 of 12 candidate models. The gain therefore shows on the held-out
 patients at the end, not on the patients seen during the deployment. Against the expectations above:
 AdaBN's sensitivity fell, as expected. Shallow + em2 moved at chunk 1 to a high-sensitivity,
 low-specificity point and stayed there. Self-training did not improve the ranking reliably. The
@@ -2515,7 +2533,9 @@ specificity (0.763), had `label_random` meeting reading 1 in 1 of 3 and 2 of 3 r
 *The section's answer.* A model retrained on a grader's labels for 30 randomly chosen patients per
 chunk (20 to train on, 10 to audit), and kept at the shipped device's referral share, improved with
 use in ranking and specificity. But in 2 of 5 runs a release lost one or two referable patients
-below the floor, so by the reading fixed beforehand it is not shown to do no harm. Label-free
+below the floor, so by the reading fixed beforehand it is not shown to do no harm. The dips come
+mostly from the referral share not carrying over from the stream to new patients, not from worse
+ranking. Label-free
 updating did not improve the model: AdaBN cuts sensitivity, em2 and self-training trade
 specificity for sensitivity. Grading borderline patients was worse than grading random ones.
 
