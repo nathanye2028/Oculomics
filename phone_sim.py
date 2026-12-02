@@ -2226,11 +2226,13 @@ def folder_dataset(path: str, size: int):
 
 
 def split_dataset(root: str, dataset: str, size: int, split_seed: int = 42, part: str = "train",
-                  camera: Optional[str] = None, select: str = "all", strat: str = "dr_referable"):
+                  camera: Optional[str] = None, select: str = "all", strat: str = "dr_referable",
+                  split_file: Optional[str] = None):
     """One part of the trainer's own patient split (``multitask_split`` on its first
     source target, ``strat``, after the ``--source-camera`` filter), as
-    ``train_retinareach.py`` builds it. ``select='icdr0'`` keeps grade-0 photos only
-    (reads the grade)."""
+    ``train_retinareach.py`` builds it, or of the split in ``split_file`` (the trainer's
+    ``--split-file``, e.g. the lockbox) when given. ``select='icdr0'`` keeps grade-0
+    photos only (reads the grade)."""
     import pandas as pd
     from brset_dataset import filter_camera, load_any
     from capability_gate import multitask_split
@@ -2239,7 +2241,11 @@ def split_dataset(root: str, dataset: str, size: int, split_seed: int = 42, part
     df, _ = load_table(root, dataset)
     if camera:
         df = filter_camera(df, camera.strip())
-    part_df = multitask_split(df, strat, seed=split_seed)[part]
+    if split_file:
+        from train_mbrset import splits_from_file
+        part_df = splits_from_file(df, split_file)[part]
+    else:
+        part_df = multitask_split(df, strat, seed=split_seed)[part]
     if select == "icdr0":
         part_df = part_df[pd.to_numeric(part_df["final_icdr"], errors="coerce") == 0]
     elif select != "all":
@@ -2259,7 +2265,14 @@ def _target(a, size: int, part: str):
     if a.target_dir:
         return folder_dataset(a.target_dir, size)
     return split_dataset(a.target_root, a.target_dataset, size, a.split_seed, part, None,
-                         getattr(a, "select", "all"), strat=a.strat_target)
+                         getattr(a, "select", "all"), strat=a.strat_target,
+                         split_file=getattr(a, "target_split_file", None))
+
+
+def _sha256(path: str) -> str:
+    import hashlib
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def _files(ds) -> List[str]:
@@ -2378,7 +2391,9 @@ def cmd_fit(a) -> int:
     S_hi = int(round(S * ss))
     tgt = _subset(_target(a, S, "train"), a.max_target, a.seed)
     src = _subset(_source(a, S, "train"), a.max_source, a.seed + 1)
+    split_file = getattr(a, "target_split_file", None)
     where = ("a folder, no split" if a.target_dir else
+             f"train split of {split_file}" if split_file else
              f"train split, seed {a.split_seed}, stratified on {a.strat_target}")
     print(f"[fit] handheld photos {len(tgt)} ({a.target_dir or a.target_root}, {where}, select {a.select}); "
           f"tabletop photos {len(src)} ({a.source_dir or a.source_root}"
@@ -2396,6 +2411,8 @@ def cmd_fit(a) -> int:
                    "split_seed": None if a.target_dir else a.split_seed,
                    "strat_target": None if a.target_dir else a.strat_target,
                    "source_split": None if a.source_dir else "train",
+                   "split_file": None if a.target_dir else split_file,
+                   "split_file_sha256": _sha256(split_file) if split_file and not a.target_dir else None,
                    "select": a.select, "n_target": len(prof), "n_source": len(src), "image_size": S,
                    "files": [tgt_files[k] for k in prof.report["kept"]]}
     out_dir = os.path.dirname(os.path.abspath(a.out))
@@ -2553,6 +2570,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         q.add_argument("--target-dataset", default="mbrset", choices=["brset", "mbrset"])
         q.add_argument("--target-dir", default=None, help="or a folder of handheld photos")
         q.add_argument("--split-seed", type=int, default=42, help="the trainer's --split-seed")
+        q.add_argument("--target-split-file", default=None,
+                       help="the trainer's --split-file: take the handheld bank from its train split "
+                            "instead of recomputing the split (e.g. the lockbox)")
         q.add_argument("--strat-target", default="dr_referable",
                        help="the trainer's first --source-targets entry (its split is stratified on it)")
         q.add_argument("--batch-size", type=int, default=16)
