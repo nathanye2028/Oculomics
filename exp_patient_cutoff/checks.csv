@@ -1,0 +1,16 @@
+arm,seed,run,test_photos,test_files_match,test_max_abs_diff,photo_cutoff_abs_diff,photo_counts_match
+phone,0,exp_phone_ceiling/seed0,1032,True,2.822939300539673e-06,4.172325134277344e-07,True
+phone,1,exp_phone_ceiling/seed1,1032,True,3.5215239715391533e-06,3.948807716369629e-07,True
+phone,2,exp_phone_ceiling/seed2,1032,True,2.0863224792222468e-06,4.470348358154297e-08,True
+phone,3,exp_phone_ceiling/seed3,1032,True,1.595767974871265e-06,0.0,True
+phone,4,exp_phone_ceiling/seed4,1032,True,2.085848999078266e-06,1.043081283569336e-06,True
+mixed,0,exp_phone_mixed/seed0,1032,True,1.7673171996968051e-06,0.0,True
+mixed,1,exp_phone_mixed/seed1,1032,True,2.146014328019419e-06,3.8743019104003906e-07,True
+mixed,2,exp_phone_mixed/seed2,1032,True,2.0404014587915853e-06,4.470348358154297e-07,True
+mixed,3,exp_phone_mixed/seed3,1032,True,2.186764526346252e-06,5.960464477539063e-08,True
+mixed,4,exp_phone_mixed/seed4,1032,True,1.8737172698957139e-06,5.066394805908203e-07,True
+mixed_sim,0,exp_phone_mixed_sim/seed0,1032,True,1.746252059897646e-07,0.0,True
+mixed_sim,1,exp_phone_mixed_sim/seed1,1032,True,1.4975986480092462e-07,7.450580596923828e-08,True
+mixed_sim,2,exp_phone_mixed_sim/seed2,1032,True,1.8269378665447533e-07,2.9802322387695312e-08,True
+mixed_sim,3,exp_phone_mixed_sim/seed3,1032,True,1.4302978512681364e-07,4.470348358154297e-08,True
+mixed_sim,4,exp_phone_mixed_sim/seed4,1032,True,1.8143981933560482e-07,4.470348358154297e-08,True

@@ -50,3 +50,6 @@ data_style/
 # Swift package build products (app/RetinaReachKit)
 .build/
 .swiftpm/
+
+# the pre-registered lockbox split (make_lockbox_split.py) lists patient ids
+lockbox/

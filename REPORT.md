@@ -1539,7 +1539,7 @@ simulator is taken further, the box's one lead is the grain: dropping it is
 the best single change on both referees (AUROC +0.014 phone-only, +0.012 mixed), and an arm without
 it costs about an hour per seed.
 
-### 10.15 The per-patient cutoff (built 28 November; not yet run on the box)
+### 10.15 The per-patient cutoff (built and run on the box 28 November; five seeds)
 
 **In short.** The models trained on phone photos rank them well enough for the IDx-DR targets
 (oracle specificity 0.868-0.899 at sensitivity 0.85, image level, five seeds, §10.14), but per
@@ -1547,6 +1547,12 @@ patient, at the cutoff in use, they refer too many healthy patients (specificity
 catch more referable ones than the target asks for (sensitivity 0.887-0.898). The cutoff was set on
 single photos; the referral is decided on patients. `patient_cutoff.py` sets it on patients
 instead, from the saved checkpoints: no retraining, no new split, no photo or patient left out.
+On the box (five seeds of each model) per-patient specificity rose on all 15 models: phone-only
+0.722 -> 0.819, mixed 0.772 -> 0.891, mixed_sim 0.751 -> 0.873, each at or near its own per-patient
+ceiling. Overall per-patient accuracy rose 6-8 points and unnecessary referrals fell by 76-95 per
+1,000 patients screened. Sensitivity came down from its overshoot to 0.829-0.836, 1-2 points under
+the 0.85 target (about one referable test patient of 55), so seeds meeting both targets went from
+0/5, 0/5 and 1/5 to 1/5, 2/5 and 3/5.
 
 **What goes wrong.** A patient brings four photos, two per eye, and is referred if any gradable
 photo reaches the cutoff. The cutoff in use is the highest at which 85 % of the validation split's
@@ -1599,7 +1605,76 @@ count of seeds meeting both targets is close to a coin toss: it is reported, not
 `patient_crossfit` is the estimate for a cutoff set on all 388 labelled held-out patients. A
 secondary rule does not replace the primary after the box run.
 
-**What to expect (simulation, not data).** Patients in mBRSET's layout (four photos, two per eye;
+**Results (box, 28 November).** The checks passed before any number was read. All 15 runs
+re-scored the same test photos their runs saved (15,480 photos, largest score difference 3.5e-6).
+The stored photo cutoffs were recomputed from the re-scored validation photos (largest difference
+1.0e-6). The `photo` rule's patient counts equal each run's own `referral.csv` in 15/15 runs, so the
+`photo` rows below are §10.14's per-patient numbers exactly. Phone test split: 258 patients (257
+scored, one retake), 55 referable; mean over five seeds; accuracy = share of scored patients
+classified correctly; per 1,000 = per 1,000 patients screened:
+
+| model | cutoff | sensitivity | specificity | seeds meeting both | referred | missed per 1,000 | unnecessary per 1,000 | accuracy | ceiling (`oracle_spec`) |
+|---|---|---|---|---|---|---|---|---|---|
+| phone-only | `photo` (in use) | 0.898 | 0.722 | 0/5 | 0.411 | 21.7 | 217.8 | 0.760 | |
+| | `patient` | 0.836 | 0.819 | 1/5 | 0.321 | 34.9 | 141.9 | 0.823 | 0.832 |
+| mixed | `photo` (in use) | 0.887 | 0.772 | 0/5 | 0.369 | 24.0 | 178.3 | 0.797 | |
+| | `patient` | 0.829 | 0.891 | 2/5 | 0.263 | 36.4 | 85.3 | 0.878 | 0.874 |
+| mixed_sim | `photo` (in use) | 0.895 | 0.751 | 1/5 | 0.387 | 22.5 | 194.6 | 0.782 | |
+| | `patient` | 0.836 | 0.873 | 3/5 | 0.279 | 34.9 | 99.2 | 0.865 | 0.875 |
+
+Paired by seed, `patient` minus `photo`: specificity +0.097 for phone-only (range +0.059 to +0.163),
++0.119 for mixed (+0.050 to +0.153) and +0.122 for mixed_sim (+0.030 to +0.193), higher on 15 of 15
+models. Sensitivity moved -0.062, -0.058 and -0.058. Per seed, patients TP / FN / FP / TN, `photo` ->
+`patient`:
+
+| seed | phone-only | mixed | mixed_sim |
+|---|---|---|---|
+| 0 | 49/6/47/155 -> 41/14/24/178 | 49/6/52/150 -> 47/8/28/174 (meets both) | 47/8/30/172 -> 47/8/24/178 (meets both) |
+| 1 | 49/6/56/146 -> 49/6/41/161 | 49/6/43/159 -> 45/10/17/185 | 51/4/58/144 -> 45/10/21/181 |
+| 2 | 49/6/58/144 -> 46/9/46/156 | 49/6/46/156 -> 43/12/17/185 | 49/6/43/159 -> 47/8/35/167 (meets both) |
+| 3 | 52/3/73/129 -> 47/8/40/162 | 50/5/51/151 -> 46/9/20/182 | 49/6/58/144 -> 44/11/25/177 |
+| 4 | 48/7/47/155 -> 47/8/32/170 (meets both) | 47/8/38/164 -> 47/8/28/174 (meets both) | 50/5/62/140 -> 47/8/23/179 (meets both) |
+
+Secondary rows, mean over five seeds (sensitivity / specificity, seeds meeting both):
+
+| rule | phone-only | mixed | mixed_sim |
+|---|---|---|---|
+| `patient_eye_mean` | 0.840 / 0.814, 0/5 | 0.851 / 0.880, 4/5 | 0.836 / 0.889, 3/5 |
+| `patient_crossfit` | 0.845 / 0.816, 1/5 | 0.838 / 0.881, 1/5 | 0.846 / 0.866, 2/5 |
+| `patient_at_0.875` | 0.873 / 0.750, 0/5 | 0.847 / 0.859, 3/5 | 0.869 / 0.836, 3/5 |
+| `patient_at_0.9` | 0.898 / 0.704, 0/5 | 0.891 / 0.785, 1/5 | 0.902 / 0.765, 1/5 |
+
+**What it means.** By the reading fixed beforehand, the fix works:
+
+- *Specificity.* It rose on every model, to the model's own per-patient ceiling: phone-only 0.819
+  against 0.832, mixed_sim 0.873 against 0.875. Mixed's 0.891 is above its 0.874 because it sits at
+  a lower sensitivity, 0.829.
+- *Sensitivity.* It stayed within sampling noise of the target, 1.4-2.1 points under it. On the
+  validation patients that set the cutoff it was 0.861 for every model (31 of 36). The test
+  patients are a little harder for all three models, but they are the same 55 patients for every
+  seed and model: one draw, not fifteen confirmations.
+
+The photo cutoff was costing the phone-trained models 0.10-0.12 of per-patient specificity. Set per
+patient, mixed and mixed_sim refer at about 0.83-0.84 sensitivity and 0.87-0.89 specificity. That is
+about one referable patient short of the IDx-DR box on average, and the misses that remain are on
+sensitivity: mixed seeds 1-3 caught 45, 43 and 46 of 55, where 47 is needed, at specificity
+0.90-0.92. Phone-only's ceiling of 0.832 leaves it almost no room whatever the cutoff. The per-patient
+ceilings are 0.015-0.036 below the image-level ones (0.868 / 0.889 / 0.899), as expected: each
+referable patient counts once, including the ones that show disease in a single photo, and a
+healthy patient must keep all four photos under the cutoff.
+
+The secondary rows are leads, not results, because the test split has now been read:
+
+- Averaging each eye's photos does as well as the highest photo on mixed_sim, and on mixed it has
+  the higher ceiling (0.893 against 0.874; 4/5 seeds meet both). It is worth fixing as the primary
+  rule before the next test that has not been looked at.
+- A 2.5-point margin lifts mixed_sim's mean sensitivity above the target (0.869, at specificity
+  0.836) for 0.037 of specificity, but costs phone-only 0.069.
+- The cross-fitted cutoff brings sensitivity closer to the target (0.838-0.846) for about the same
+  specificity. More labelled calibration patients, not a margin, is the cheap way to the last point
+  of sensitivity.
+
+**What was expected (simulation, written before the run).** Patients in mBRSET's layout (four photos, two per eye;
 referable in all four photos, one eye, one photo or three, in roughly the real table's proportions; a
 shared patient effect), tuned so the photo cutoff gives the phone models' per-patient 0.88 / 0.75. Its
 photo ranking is a little weaker than the real models' (image oracle specificity 0.85 against
@@ -1620,11 +1695,15 @@ In the simulation, the patient cutoff takes specificity from 0.756 to 0.805 with
 target, which is 0.049 of the 0.065 between the cutoff in use and the ceiling. Cross-fitting
 recovers the rest and halves the spread. Averaging an eye's photos costs 0.02 there (the single-photo
 patients). A sensitivity margin is expensive: 2.5 points cost 0.05 of specificity. What the real
-models gain depends on their per-patient ceiling, which only the box run can show.
+models gain depends on their per-patient ceiling, which only the box run can show. The run (above)
+matched the shape: specificity gained more than in the simulation (+0.10 to +0.12 against +0.049),
+because the real models' per-patient ceilings are higher (0.83-0.88 against 0.82). Sensitivity landed
+at 0.83-0.84, inside the simulated spread around 0.85.
 
-**How to run it (box, from `~/Oculomics`, about 15 minutes on one GPU).** Copy `patient_cutoff.py` to
-`~/oc_cutoff/` on the cluster. Outside the repo, it can't block a later `git pull`. Then submit
-from the login node:
+**How it was run (box, from `~/Oculomics`, job 5110923, 2 min 46 s on one `qTRDGPUH` GPU).**
+`patient_cutoff.py` was copied to `~/oc_cutoff/` on the cluster (checksum checked). Outside the repo,
+it can't block a later `git pull`. The modules it imports were byte-identical to these at 1a3765b.
+It was submitted from the login node:
 
     SB="-J oc_cutoff -t 2:00:00" bash slurm/submit.sh gpu env PYTHONPATH=$HOME/Oculomics \
         .venv/bin/python $HOME/oc_cutoff/patient_cutoff.py \
@@ -1634,7 +1713,850 @@ Outputs, in `exp_patient_cutoff/`: `cutoff_summary.txt` (the tables), `cutoff.cs
 (every validation and test photo's score, so the rules re-run without a GPU through
 `--from-predictions`) and `checks.csv`. The checks re-score the test photos against the scores each
 run saved, recompute the stored photo cutoff from the re-scored validation photos, and compare the
-`photo` rule's patient counts with each run's own `referral.csv`. The counts must match in every
-run. Scores may differ by about 1e-4 when the cluster's GPU is not the one a run trained on, but
-a difference that changes a patient's photo-rule decision shows up in the counts. If the counts
-don't match, the numbers are not read.
+`photo` rule's patient counts with each run's own `referral.csv`. The counts had to match in every
+run before any number was read; they did. The three aggregate files (`cutoff_summary.txt`,
+`cutoff.csv`, `checks.csv`) are kept beside the code. `predictions.csv` holds one row per photo,
+with patient IDs and grades, so it stays on the lab box.
+
+### 10.16 Where the remaining accuracy goes, and the pre-registered next test (29 November; lockbox run 30 November: pass)
+
+**In short.** With the cutoff set per patient (§10.15), every mixed and mixed_sim model already
+ranks phone patients well enough to meet both IDx-DR targets: at sensitivity 0.85 its own test ROC
+gives specificity 0.842-0.926 (eye-averaged photos, ten models). Two things still stand between the
+models and a reliable pass. First, the cutoff is placed on only 36 referable validation patients,
+so where it lands moves new-patient sensitivity by about 6 points either way. Second, the ROC falls
+steeply above 0.85: about one referable patient in nine has moderate NPDR seen in a single photo
+and scores like a healthy patient, so buying a safety margin costs 12-17 points of specificity. The
+fix for the first is a calibration target with headroom; that headroom has to come from the model,
+on exactly those patients. The eye-averaged rule (`patient_eye_mean`) is fixed below as the primary
+for a new phone test, built from patients no rule has been judged on.
+
+**The old test split is development data now.** It has been read twice (§10.14, §10.15) and chose
+`patient_eye_mean`, so it cannot also test it. Everything in the diagnostics below was measured on
+it and the validation split; they are leads, not results. They come from
+`exp_patient_cutoff/predictions.csv` (the 28 November re-scoring; every validation and test photo
+of the 15 models) joined to the mBRSET label table.
+
+**Where it goes.**
+
+- *The cutoff's placement, not the ranking, decides most seeds.* The eye-mean cutoff gave
+  validation sensitivity 0.861 on every model; on the test split it gave 0.745-0.891 (0.800-0.873
+  on mixed and mixed_sim). With 36
+  referable validation patients the cutoff's position alone moves new-patient sensitivity with
+  SD 0.057 (simulated; 91 patients would give 0.037, 300 give 0.021), and the 55 referable test
+  patients add SD 0.048 of their own. A recipe whose true sensitivity is exactly 0.85 shows at least
+  0.85 on such a test about half the time.
+- *Above 0.85 the ROC is a cliff.* Eye-mean, mean of five seeds, specificity at sensitivity 0.85 /
+  0.875 / 0.90 / 0.925 on the test split: phone-only 0.831 / 0.763 / 0.706 / 0.660, mixed 0.893 /
+  0.755 / 0.722 / 0.598, mixed_sim 0.877 / 0.831 / 0.752 / 0.715 (validation split: 0.862-0.901 at
+  0.85, 0.735-0.804 at 0.90). §10.15's margin rows showed the same from the other side.
+- *The misses are one kind of patient.* Mixed, eye-mean, five seeds pooled: all 41 missed referable
+  patients (11 distinct) have moderate NPDR (ICDR 2) without macular edema, and 61 % show it in one
+  photo only, against 17 % of the patients caught. Six are missed by four or five seeds of five,
+  with scores of 0.07-0.28 against cutoffs near 0.34. Per photo (mixed, seed 0), 26 % of the
+  referable photos of ICDR-2 patients score below the 90th percentile of healthy patients' photos;
+  ICDR 3: 6 %, ICDR 4: none. On the other side, mild NPDR (ICDR 1) is 26 % of the over-referred
+  patients and 7 % of the correctly cleared ones. The weakness is the mild/moderate boundary: a few
+  small lesions, often in one field.
+- *The photo labels disagree within an eye.* Of 144 referable eyes with two photos (validation and
+  test), 31 (21.5 %) have one photo graded not referable; 90 of 775 two-photo eyes carry different
+  ICDR grades on their two photos. The models are trained on photo labels, so they are told that
+  some photos of a referable eye are healthy, and single-photo eyes are where they fail.
+- *The model is the small one.* MobileNetV4-Conv-Small at 384 px. In the retinal-age track,
+  MobileNetV4-Medium at 512 px (2.1 ms on the phone's neural engine) moved the error floor where
+  other changes did not.
+- *The epoch is chosen on a different question.* The checkpoint is the epoch with the best
+  validation photo-level AUROC averaged over referable DR and macular edema, not the per-patient
+  referable-DR decision the targets judge.
+- *Averaging seeds buys little.* The five seeds' photo scores averaged lift per-patient AUROC by
+  0.001-0.007 (mixed eye-mean 0.921 -> 0.928), for five times the phone's compute.
+
+**What would make a pass likely.** Meeting both targets with confidence on a 55-patient test needs
+a true sensitivity near 0.90 at specificity 0.85 or more: specificity at sensitivity 0.90 has to rise
+from about 0.72-0.75 to about 0.85, and the patients it turns on are the single-photo ICDR-2 ones.
+The candidates, in order of the evidence above, each a retraining on the old split judged on the old
+test and validation splits:
+
+1. MobileNetV4-Medium at 512 px, for small lesions.
+2. Train on the decision: each eye's label for both of its photos, or a loss on the mean of the
+   eye's two photo probabilities against the eye's label (the quantity `patient_eye_mean` scores).
+3. Choose the epoch by validation per-patient eye-mean AUROC for referable DR.
+4. Only if 1-3 bring development specificity at sensitivity 0.90 to 0.85 or above (mean of five
+   seeds, eye-mean, old test split): place the cutoff at validation sensitivity 0.90 instead of
+   0.85.
+
+The bar in step 4 is fixed now, before any of these is trained.
+
+**Pre-registration (fixed 29 November 2026, before any model was trained on the lockbox split).**
+
+- *Test.* The lockbox split: `make_lockbox_split.py`, seed 20261129, input
+  `exp_rr_canon/seed0/split_handheld.csv` (SHA-256 `c72bbc70...891d`, the split every phone run so
+  far used). New test split: 258 patients (55 referable, 1 ungraded; 1,032 photos) drawn from the
+  old training patients, stratified to the old test split's counts. The old test patients join
+  training, which keeps its size (903 patients, 208 referable); validation is unchanged (130
+  patients, 36 referable). No photo or patient is dropped. Fingerprints: sorted test patient ids
+  `305c4eb3f72b4be45ff581afdf461010120a67cab1992b2f570074e2293375e3`, the CSV
+  `207f753f7961fd1adfc3b009b0384ab2e1e357b33fe5552bd583c449249f8862`. Both were rebuilt
+  identically on the lab box from its own mBRSET label table and on the Mac from the public one.
+  The file lists patient ids, so it stays off git (`lockbox/`); the script and seed rebuild it.
+- *Models.* Arm `mixed` (Canon BRSET train split + phone photos, phone share 0.5), seeds 0-4,
+  trained by `train_phone_ceiling.py --split-file <lockbox>` (`SPLIT_FILE=` in
+  `run_phone_ceiling.sh`). The recipe is today's unless a dated addendum, written before any
+  lockbox training starts and decided on development data only, names candidates 1-3 above. That
+  addendum may change only the recipe and the cutoff's validation target (0.85, or 0.90 if step 4's
+  bar is met). Phone-only and mixed_sim are trained and reported as secondary arms. mixed_sim's
+  simulator profile was fitted on the old training photos, which include the new test patients'
+  photos (image statistics, no labels), one more reason it is secondary.
+- *Primary rule.* `patient_eye_mean`, referable DR in either eye: each eye's gradable photos
+  averaged, the patient's score is the worse eye, referred at or above a cutoff placed on that
+  model's validation patients at the Weibull plotting position for the validation target. A patient
+  with no gradable photo is a retake, reported, not scored.
+- *Verdict.* The mean over the five seeds of per-patient sensitivity and specificity on the lockbox
+  test. Pass if mean sensitivity >= 0.85 and mean specificity >= 0.825. Reported beside it, not
+  judged: patient-bootstrap 95 % intervals, seeds meeting both targets, the `photo` and `patient`
+  (highest photo) rules, and `oracle_spec`.
+- *One look.* The training runs score the lockbox themselves. The first complete set of five seeds
+  is the result: no rerun, no seed added or dropped, no change of rule, arm, target or cutoff after
+  it. A run that crashes before writing `referral.csv` may be restarted.
+- *What the old split suggests.* On the old test split, mixed with eye-averaging gave 0.851 /
+  0.880, but cutoff placement and the 55 test patients make a sensitivity pass close to a coin toss
+  at today's recipe. That is the case for doing 1-3 before the look.
+
+**Addendum, 29 November 2026 (written before any lockbox training; development data only).** By the
+rule fixed in §10.17.1 before its run, the recipe changes to candidate 1 alone: MobileNetV4-Medium
+(`timm:mobilenetv4_conv_medium.e500_r256_in1k`) at 512 px, trained otherwise as today (photo-level
+labels; the epoch by validation photo AUROC averaged over referable DR and macular edema; arm
+`mixed`, phone share 0.5, seeds 0-4; batch size, learning rate, schedule and augmentation unchanged;
+in `run_phone_ceiling.sh` terms `STUDENT=timm:mobilenetv4_conv_medium.e500_r256_in1k SIZE=512`).
+Candidates 2 and 3 (eye-level labels; the epoch by per-patient eye-mean AUROC) are not adopted
+(§10.17). The cutoff's validation target stays 0.85: step 4's bar is not met (development
+specificity at sensitivity 0.90 is 0.732; the bar is 0.85). Per seed (0-4) the deciding number moved
+by +0.059, -0.158, -0.099, -0.035 and +0.282, and patient AUROC by 0.000, +0.014, +0.012, +0.002 and
++0.038, so the adoption rests more on the AUROC than on the deciding number. The secondary arms use
+the same recipe. Everything else above stands: the split and its fingerprints, the
+rule, the verdict, the one look. No model has been trained on the lockbox split; its test patients
+have only ever been training patients. A pass on sensitivity stays close to a coin toss at this
+recipe too (old test split, mean of five seeds, 0.855 against the 0.85 pass mark).
+
+**Result of the one look (lockbox, 30 November; array 5114315, scoring job 5114316).** Arm `mixed`, the
+addendum's recipe, five seeds, every seed's run on the lockbox split (its `split_handheld.csv` copies
+identical in all five). The checks passed: the re-scored test photos matched what each run saved
+(5,160 photos, largest difference 2.0e-7), the stored photo cutoffs were reproduced (1.0e-7), the
+photo rule's patient counts equal each run's `referral.csv` in 5/5 runs, and each run's own
+`patient_eye_mean` row gives the same patient counts as the re-scoring. Training took 21-53 minutes
+per seed (A100 GPUs); chosen epochs 5-9.
+
+*Primary, `patient_eye_mean` on `mixed`: mean sensitivity 0.891, mean specificity 0.920. Pass*
+(the bars were 0.85 and 0.825).
+
+Reported, not judged:
+
+- Per seed, patients TP / FN / FP / TN (257 scored, 55 referable; 1 ungraded patient is a retake):
+  50/5/28/174, 49/6/15/187, 48/7/14/188, 50/5/16/186, 48/7/8/194. Sensitivity 0.873-0.909,
+  specificity 0.861-0.960; 5/5 seeds meet both targets.
+- Patient-bootstrap 95 % intervals per seed: sensitivity lower bounds 0.774-0.830, specificity lower
+  bounds 0.816-0.929. With 55 referable patients, a single run cannot show sensitivity above 0.85
+  with 95 % confidence; the mean of five seeds is the pre-registered verdict.
+- Other rules (mean of five seeds, sensitivity / specificity, seeds meeting both): `photo` 0.902 /
+  0.868, 5/5; `patient` (highest photo) 0.895 / 0.900, 5/5; `oracle_spec` 0.969 (eye-mean).
+- The lockbox test came out easier than the old test split for the same recipe: test sensitivity
+  0.891 against 0.855 at the same validation cutoff position, and oracle specificity 0.969 against
+  0.909. Part of the margin above the bar is this draw of 55 referable patients, not the model.
+- Secondary arm phone-only (same recipe, phone photos only; array 5132209, scoring job 5132220,
+  checks passed: 5,160 photos, largest difference 1.7e-7, counts equal `referral.csv` in 5/5 runs):
+  `patient_eye_mean` 0.902 / 0.920, 5/5 seeds meeting both (TP / FN / FP / TN 50/5/10/192,
+  51/4/23/179, 49/6/16/186, 50/5/17/185, 48/7/15/187); oracle specificity 0.970. On the lockbox it
+  matches `mixed` (0.891 / 0.920), although on the old split phone-only was the weaker arm.
+- Secondary arm mixed_sim: not trained yet. Its simulator profile (`ck_phone_sim_v3`) was measured
+  at 384 px and the trainer refuses to render at 512 px without a refit (all five seeds stopped at
+  start-up, 1 December; nothing was trained or scored).
+
+The summaries are in `exp_lockbox/` on the Mac (`cutoff_summary.txt`, `cutoff.csv`, `checks.csv`;
+ignored by git; phone-only in `exp_lockbox_phone/`). The photo-level `predictions.csv` stays on the lab box.
+
+**Code.** `train_phone_ceiling.py` stores the eye-mean cutoff (`thresholds["patient_eye_mean"]`; the
+checkpoint's `patient_cutoff` entry names it the primary) and writes `referral.csv` rows with
+`cutoff = patient_eye_mean` for referable DR. `patient_cutoff.py` judges `--primary` (default
+`patient_eye_mean`, arm `--primary-arm mixed`) and prints a PRIMARY line per arm; `--primary
+patient` reads the 28 November run as it was read, with the same numbers (checked line for line on
+its `predictions.csv`). `run_phone_ceiling.sh` takes `SPLIT_FILE` (one phone split for every seed,
+without the Canon comparison). On the box, from `~/Oculomics`:
+
+    PYTHONPATH=$HOME/Oculomics .venv/bin/python make_lockbox_split.py \
+        --split-file exp_rr_canon/seed0/split_handheld.csv \
+        --root /data/users4/nshaik3/Datasets/mBRSET --out lockbox/split_handheld_lockbox.csv
+    # check both fingerprints against the ones above before training anything
+
+`tests/test_lockbox_split.py` (4): the new test comes only from old training patients, the old test
+patients train, validation is unchanged, every photo is kept and the strata match the old test's;
+the seed fixes the draw whatever the row order; a patient in two splits or without labels is
+refused; the command line prints the fingerprints it wrote. `tests/test_patient_cutoff.py` now also
+checks the eye-mean cutoff stored by a run against the re-scored one, patient for patient.
+
+### 10.17 Development run: fixes 1-3 together (built and run on the box 29 November; reading fixed before the run; not adopted)
+
+**What it is.** One retraining of the pre-registered arm, `mixed` (Canon BRSET train split + phone
+photos, phone share 0.5), five seeds, on the OLD phone split (the one every run so far used), with
+§10.16's candidates 1-3 switched on together and nothing else changed:
+
+1. `--backbone timm:mobilenetv4_conv_medium.e500_r256_in1k --image-size 512`: MobileNetV4-Medium
+   (8.4 M parameters with these two heads, against 2.5 M for Small) at 512 px. The same backbone
+   at the same size ran at 2.1 ms on the phone's neural engine in the retinal-age track.
+2. `--eye-labels`: every graded training photo is trained on its eye's label, the highest grade
+   among the eye's graded photos, per target. An ungraded photo stays unlabelled, so an
+   unreadable photo is never taught to look referable. Validation and test photos keep their own
+   grades; a patient's truth (referable in any photo) is unchanged.
+3. `--select patient_eye_mean`: the epoch is the one with the highest per-patient eye-mean AUROC
+   for referable DR on the validation patients, the score the pre-registered rule uses. Until now
+   it was the validation photo-level AUROC averaged over referable DR and edema.
+
+Batch 32, learning rate, schedule, augmentation, EMA, sampler and patience are as before. The
+lockbox patients are training patients on this split; nothing here reads them as test patients.
+
+**The reading, fixed before the run.** On the old test split (development data), eye-mean score,
+mean over five seeds, `recipe_compare.py` against today's `mixed` (from the 28 November
+re-scoring: patient AUROC 0.921, specificity 0.893 at sensitivity 0.85 and 0.722 at 0.90):
+
+- *Adopt* the recipe in the lockbox addendum if its specificity at sensitivity 0.90 (the old test
+  split's own patient ROC) is higher than 0.722 and its patient AUROC is no more than 0.005 below
+  0.921. Otherwise the addendum keeps today's recipe.
+- *Cutoff target.* The addendum places the lockbox cutoff at validation sensitivity 0.90 if the
+  adopted recipe's specificity at sensitivity 0.90 is 0.85 or more; otherwise at 0.85, as
+  pre-registered.
+- Reported, not judged: the rule itself at both validation targets (cutoff on validation patients,
+  sensitivity and specificity on the old test split; today's `mixed`: 0.851 / 0.880 at 0.85, 0.884
+  / 0.803 at 0.90), seeds meeting both targets, how often the six patients today's model misses in
+  four or five seeds are caught, and the training time.
+- The three fixes go in together, so a gain cannot be credited to one of them. If the recipe is
+  adopted, all three go into the addendum; ablations come later, on development data, if needed.
+- The spread is large at the top of the ROC: today's per-seed specificity at sensitivity 0.90 runs
+  from 0.515 to 0.802 because it rests on the 50th of 55 referable patients. A difference of a few
+  points between recipes is inside that noise.
+
+**How it is run (box).** `train_phone_ceiling.py`, `patient_cutoff.py` and `recipe_compare.py` are
+staged in `~/oc_dev/` (checksums checked; every other module the trainer imports is byte-identical
+to the box repo at 1a3765b). A Slurm array, one seed per task (12 CPUs, 10 loader workers, one
+GPU, not the V100 node), runs from `~/Oculomics`:
+
+    PYTHONPATH=$HOME/oc_dev:$HOME/Oculomics .venv/bin/python $HOME/oc_dev/train_phone_ceiling.py \
+        --root $M --mix-root $B --mix-camera "Canon CR" --phone-share 0.5 \
+        --split-file exp_rr_canon/seed$S/split_handheld.csv \
+        --mix-split-file exp_rr_canon/seed$S/split_tabletop.csv \
+        --backbone timm:mobilenetv4_conv_medium.e500_r256_in1k --image-size 512 \
+        --eye-labels --select patient_eye_mean --seed $S --num-workers 10 \
+        --out exp_dev_recipe_mixed/seed$S --ckpt ck_dev_recipe_mixed/seed$S.pt
+
+A job that waits on the array then re-scores the five checkpoints (`patient_cutoff.py --runs
+exp_dev_recipe_mixed --out exp_dev_recipe`, with its checks) and writes
+`exp_dev_recipe/recipe_compare.txt` (`--recipe today=exp_patient_cutoff/predictions.csv:mixed
+--recipe dev=exp_dev_recipe/predictions.csv:mixed`).
+
+**Code.** `train_phone_ceiling.py`: `--eye-labels` (`eye_level_labels`, applied to the phone and,
+in mixed runs, the tabletop training photos before the sampler weights and loaders read them; the
+numbers changed per target go into `results.json` and the checkpoint) and `--select {photo,
+patient_eye_mean}` (`patient_eye_mean_auroc`; `results.json` records `selection` and
+`best_val_score`, and `best_val_mean_auroc` only when the photo score chose). Both default to the
+old behaviour. `recipe_compare.py` (new): the comparison and the two verdicts above. Tests:
+`tests/test_dev_recipe.py` (4): an eye's referable photo relabels its other graded photo but not
+the other eye, an ungraded photo or another target; the selection score is the eye-mean patient
+AUROC; a mixed run with both options relabels exactly the single-photo eyes' training photos and
+logs and stores its selection; the default run is unchanged. `tests/test_recipe_compare.py` (3): a
+recipe against itself is not adopted, a sharper one is and catches the hard patients, arms and
+recipe specs are checked.
+
+**Results (box, 29 November; array 5113760, scoring job 5113761).** The checks passed before any
+number was read. The re-scored test photos matched what each run saved (5,160 photos, largest
+difference 1.9e-7), the stored photo cutoffs were reproduced exactly, and the photo rule's patient
+counts equal each run's `referral.csv` in 5/5 runs. Training took 19-46 minutes per seed (L40,
+H100 and A100 GPUs). The eye labels changed 56 phone training labels for referable DR (30 for
+edema; 2 and 1 tabletop). The chosen epochs were 6-19, at validation patient AUROC 0.955-0.964.
+Old test split, eye-mean score, mean of five seeds (range):
+
+| | today's `mixed` | fixes 1-3 |
+|---|---|---|
+| patient AUROC | 0.921 (0.901-0.934) | 0.922 (0.915-0.943) |
+| specificity at sensitivity 0.85, the split's own ROC | 0.893 | 0.862 |
+| specificity at sensitivity 0.90, the split's own ROC | 0.722 (0.515-0.802) | 0.675 (0.609-0.797) |
+| the rule at validation target 0.85: sensitivity / specificity, seeds meeting both | 0.851 / 0.880, 4/5 | 0.800 / 0.933, 0/5 |
+| the rule at validation target 0.90 | 0.884 / 0.803, 3/5 | 0.840 / 0.869, 1/5 |
+| the six hard patients caught (of 30 patient-seeds) | 1 | 0 |
+| photo level: AUROC / specificity at sensitivity 0.85 | 0.935 / 0.889 | 0.954 / 0.954 |
+
+Verdict 1: do not adopt (specificity at sensitivity 0.90 fell by 0.047; patient AUROC +0.002).
+Verdict 2: the lockbox cutoff stays at validation sensitivity 0.85 (today's recipe: 0.722, below
+0.85). So this run produces no addendum: the lockbox keeps today's recipe and the pre-registered
+target, and it stays closed.
+
+**What it means.**
+
+- *Per photo the new recipe is clearly better; per patient it is not.* Photo AUROC rose from 0.935
+  to 0.954 and photo-level specificity at sensitivity 0.85 from 0.889 to 0.954, but patient AUROC
+  stayed at 0.92 and specificity at patient sensitivity 0.85 fell from 0.893 to 0.862. The gain is
+  in photos that never decided a patient, so photo-level numbers are the wrong yardstick here.
+- *It is more decisive at the grade boundary, both ways.* At the rule it over-referred 68
+  patient-seeds against 121, and mild NPDR made up less of them (ICDR 1: 12 % against 26 %). It
+  also missed more: 55 patient-seeds against 41 (14 distinct patients against 11). Every miss of
+  both recipes is moderate NPDR (ICDR 2); it caught 73 % of the ICDR-2 patients against 80 %.
+- *Eye labels did not teach it to see disease in the clean-looking photo of a referable eye.* Those
+  test photos' median score went from 0.089 to 0.119, against 0.991 for the referable photos and
+  0.023 for photos of clean eyes. Where a photo shows nothing, there is nothing in it to learn.
+- *Its cutoff transferred worse.* It sits higher (0.46 against 0.34, mean of five seeds), and the
+  test split's borderline ICDR-2 patients fell under it. Test sensitivity was 0.800 for validation
+  0.861; today's recipe gave 0.851.
+- *Sensitivity 0.90 is out of reach on this split for either recipe.* Six referable patients of 55
+  were missed in 59 of 60 tries (six patients x ten models, two architectures). A cutoff that
+  catches 50 of 55 must drop below at least one of them. Sensitivity 0.85 means catching 47 of 55, which
+  leaves room for exactly those six misses and two more.
+- The three fixes went in together, so the run cannot say which did what. The larger model at 512
+  px is the only part with a measured gain (per photo); a run of it alone, with photo labels and
+  the photo-based epoch choice, is §10.17.1.
+
+The five summaries are in `exp_dev_recipe/` on the Mac (`recipe_compare.txt` / `.csv`,
+`cutoff_summary.txt`, `cutoff.csv`, `checks.csv`; per-seed totals only, ignored by git like every
+`exp_` folder). The photo-level `predictions.csv` stays on the lab box.
+
+#### 10.17.1 The larger model alone (built and run on the box 29 November; reading fixed before the run; adopted by the rule)
+
+**What it is.** One more development run on the same old phone split and the same arm (`mixed`), to
+take the development run above apart. Only its fix 1 is switched on: `--backbone
+timm:mobilenetv4_conv_medium.e500_r256_in1k --image-size 512`. The training labels stay photo-level
+and the epoch is chosen by the validation photo score, as in today's recipe. Five seeds; nothing
+else changes. It asks whether the larger model on its own costs anything per patient, or only helps
+per photo.
+
+**The reading, fixed before the run.** The same data, score (eye-mean, old test split, mean over
+five seeds) and rule as above, `recipe_compare.py` with today's `mixed` first and this run second:
+
+- *Adopt* this recipe for the lockbox addendum if its specificity at sensitivity 0.90 (the old test
+  split's own patient ROC) is higher than today's 0.722 and its patient AUROC is no more than 0.005
+  below today's 0.921. Otherwise the addendum keeps today's recipe (Small at 384 px).
+- *Cutoff target.* The lockbox cutoff goes to validation sensitivity 0.90 if the adopted recipe's
+  specificity at sensitivity 0.90 is 0.85 or more; otherwise it stays at 0.85.
+- *Which part of fixes 1-3 cost the specificity* is described, not judged. The development run above
+  (`fixes`) is in the same table. If this run's specificity at sensitivity 0.90 sits near the
+  development run's (0.675), the larger model carries the cost; if it sits near today's (0.722), the
+  eye labels or the per-patient epoch choice carry it; if it falls between, or its per-seed range
+  covers both, the data cannot say and this section says so. Today's per-seed range is 0.515-0.802,
+  so every mean is given with its range.
+- *Reported, not judged:* the rule at both validation targets with the seeds meeting both targets,
+  the six hard patients caught, the photo-level AUROC and specificity at sensitivity 0.85, the
+  over-referrals and misses by ICDR grade, and the training time.
+- *Second look.* This is the second recipe judged on the old test split by this rule. Adopting one
+  of several candidates whose differences are small against the seed-to-seed spread can pick
+  noise, so an adoption here takes its per-seed numbers into the addendum with it, and a third
+  candidate on this split would need a stricter bar than this one.
+
+**How it is run (box).** The development run's two job scripts with the two options removed:
+`dev_medium.sbatch` (an array, one seed per task, the same Slurm settings; `--select photo`, no
+`--eye-labels`; out `exp_dev_medium_mixed/seed<s>`, checkpoint `ck_dev_medium_mixed/seed<s>.pt`) and
+`dev_medium_score.sbatch` (waits for the array: `patient_cutoff.py --runs exp_dev_medium_mixed --out
+exp_dev_medium` with its checks, then `recipe_compare.py` with `today` =
+`exp_patient_cutoff/predictions.csv`, `medium` = `exp_dev_medium/predictions.csv` and `fixes` =
+`exp_dev_recipe/predictions.csv`, arm `mixed`, into `exp_dev_medium/recipe_compare.txt`). The staged
+code is the same as for the development run (`~/oc_dev/`, checksums unchanged). The reading
+above was written to `~/oc_dev/READING_medium_alone.md` at 01:34:25 UTC on 30 November (sha256
+bd490d73...) and the jobs were submitted after it, at 01:34:36 UTC: array 5113943, scoring job
+5113944.
+
+**Results (box, 29 November; array 5113943, scoring job 5113944).** The checks passed: the re-scored
+test photos matched what each run saved (5,160 photos, largest difference 3.0e-8), the stored photo
+cutoffs were reproduced exactly, and the photo rule's patient counts equal each run's `referral.csv`
+in 5/5 runs. Training took 27-43 minutes per seed (A100
+40 GB); the chosen epochs were 6-12, at validation photo AUROC 0.966-0.971 (mean of DR and edema).
+Old test split, eye-mean score, mean of five seeds (range):
+
+| | today's `mixed` | fixes 1-3 (§10.17) | larger model alone |
+|---|---|---|---|
+| patient AUROC | 0.921 (0.901-0.934) | 0.922 (0.915-0.943) | 0.934 (0.928-0.939) |
+| specificity at sensitivity 0.85, the split's own ROC | 0.893 | 0.862 | 0.909 |
+| specificity at sensitivity 0.90, the split's own ROC | 0.722 (0.515-0.802) | 0.675 (0.609-0.797) | 0.732 (0.614-0.827) |
+| the rule at validation target 0.85: sensitivity / specificity, seeds meeting both | 0.851 / 0.880, 4/5 | 0.800 / 0.933, 0/5 | 0.855 / 0.902, 4/5 |
+| the rule at validation target 0.90 | 0.884 / 0.803, 3/5 | 0.840 / 0.869, 1/5 | 0.876 / 0.822, 1/5 |
+| the six hard patients caught (of 30 patient-seeds) | 1 | 0 | 0 |
+| photo level: AUROC / specificity at sensitivity 0.85 | 0.935 / 0.889 | 0.954 / 0.954 | 0.959 / 0.957 |
+
+Verdict 1, by the rule: *adopt* (specificity at sensitivity 0.90 up 0.010, 0.722 to 0.732; patient
+AUROC up 0.013, 0.921 to 0.934). Verdict 2: the lockbox cutoff stays at validation sensitivity 0.85
+(0.732 is below 0.85). The recipe goes into the addendum of §10.16.
+
+Paired by seed (larger model alone minus today, seeds 0-4; the two are trained on the same patients):
+patient AUROC 0.000, +0.014, +0.012, +0.002, +0.038; specificity at sensitivity 0.85 (own ROC) +0.015,
++0.005, +0.035, +0.020, +0.005; at 0.90 +0.059, -0.158, -0.099, -0.035, +0.282; the rule at 0.85,
+sensitivity -0.036, 0.000, +0.036, 0.000, +0.018 and specificity +0.064, +0.020, -0.015, +0.040, 0.000.
+
+**What it means.**
+
+- *By the rule, adopt, but the deciding number cannot tell the two recipes apart.* Three of the five
+  changes in specificity at sensitivity 0.90 are negative, and the mean (+0.010) rests on seed 4,
+  where today's model was an outlier (0.515 to 0.797). The larger model's per-seed range (0.614-0.827)
+  covers both today's 0.722 and fixes 1-3's 0.675, so on this number the data cannot say which is
+  better: the noise the reading's second-look caution is about.
+- *Most other numbers favour the larger model; the 0.90 row does not.* Patient AUROC is higher in 4 of 5 seeds and
+  level in the fifth (mean +0.013); specificity at sensitivity 0.85 on the split's own ROC is higher
+  in every seed (mean +0.016); the rule at 0.85 keeps sensitivity (0.855 against 0.851) with 0.022
+  more specificity, and 4 of 5 seeds meet both targets either way. At the rule, 40 patient-seeds were
+  missed (10 distinct patients, all ICDR 2) against 41 (11), and 99 over-referred against 121. The
+  photo-level AUROC is 0.959 against 0.935. Worse: at validation target 0.90 sensitivity is 0.876
+  against 0.884 with 1/5 seeds meeting both targets against 3/5, and 0 hard patient-seeds are caught
+  against 1.
+- *Which part cost fixes 1-3: by the fixed reading, the data cannot say* (the per-seed range covers
+  both means). Suggestive only, not judged: same backbone, size and data without the eye labels and
+  the per-patient epoch choice, the rule's test sensitivity is 0.855 against 0.800 at the same
+  validation sensitivity (0.861), the mean cutoff 0.30 against 0.46, and 80 % of the ICDR-2 patients
+  are caught against 73 %. That points at fixes 2 and 3, and cannot separate them.
+- *What does not change.* The six hard patients are missed in all 30 patient-seeds, so sensitivity
+  0.90 stays out of reach on this split and the lockbox target stays 0.85. The photos graded 0 in an
+  eye that also has a referable photo score a median 0.091 (0.089 for today's model, 0.119 for fixes
+  1-3): the larger model did not learn to see disease in them either.
+- *Phone cost.* MobileNetV4-Medium at 512 px ran at 2.1 ms on the phone's neural engine in the
+  retinal-age track (8.4 M parameters, against 2.5 M for Small at 384 px). This DR model has not
+  been exported or timed.
+
+The summaries are in `exp_dev_medium/` on the Mac (`recipe_compare.txt` / `.csv`, `cutoff_summary.txt`,
+`cutoff.csv`, `checks.csv`; per-seed totals, ignored by git). The photo-level `predictions.csv` stays
+on the lab box.
+
+### 10.18 Does the model improve with use? A simulated deployment (built 29 November; rehearsed on the validation split; test split run 1 December)
+
+**In short.** The question "can the model learn by itself and keep getting better" as one
+experiment. A Canon-trained checkpoint (`ck_rr_canon/seed<s>.pt`) is installed at a phone clinic,
+and the clinic's patients arrive in chunks of about 100. Between chunks each of seven arms updates
+the model its own way; after every chunk all of them are scored on the same held-out phone patients.
+Five arms never see a label: frozen, AdaBN, shallow + em2, shallow + em2 behind a drift guard, and
+self-training on the model's own calls. Two spend a grader's labels, on random or on borderline
+patients, and retrain behind an audit-gated release. Built and tested on synthetic data
+(`deployment_stream.py`, `run_deployment_stream.sh`, `cutoff_study.py`, `audit_power.py`, 17 tests); a seed-0 dress rehearsal on the
+validation split (below) found that the labelled arms' cutoff, not their learning, was the open
+problem. It was amended on 29 November (the cutoff now keeps the shipped device's referral share),
+checked offline on saved phone validation scores, and re-rehearsed on the validation split with
+three seeds. There the label-free arms came out worse than the frozen device on average; the
+labelled arms held its mean sensitivity with specificity up 0.02-0.08, but their ranking gains
+changed sign from run to run and a release can cost a run its 0.75 sensitivity floor. A fourfold
+larger audit (40 patients per chunk) did not fix this, judged by a reading set before its results.
+The test split was then run once, five seeds, with the design as amended (result below). Random
+graded labels improved ranking and specificity with use (reading 1, 4 of 5 runs in both scenarios),
+but in 2 of 5 runs a release cost one or two referable patients below the 0.75 floor, so by the
+reading fixed beforehand the arm is not shown to do no harm. No label-free arm improved, and
+grading borderline patients did worse than grading random ones.
+
+**Why.** The sections above answer pieces of it, each on one fixed pool:
+
+- Label-free updates move the operating point more than the ranking. On the five-seed camera ladder
+  (`exp_rr_canon/ladder.csv`, phone, image level) full AdaBN raised AUROC from 0.913 to 0.926 while
+  sensitivity at the shipped threshold fell from 0.776 to 0.580. Shallow recalibration with the EM
+  threshold was the best label-free setting: 0.766 at specificity 0.925 (§10.8, §10.10).
+- Phone labels change the ranking itself: oracle specificity at sensitivity 0.85 is 0.889 for
+  `mixed`, about 0.80 for the Canon-only model (five seeds, §10.14).
+- None of that is a deployment. A device that updates itself in the field must also notice when an
+  update made it worse. The stream adds that machinery (a label-free drift guard, a random audit, a
+  release gate) and measures it next to the updates.
+
+**Design.**
+
+- *Stream.* The checkpoint's handheld train split without the lockbox patients (below): 645
+  patients, about 2,580 photos, in 6 chunks of about 107. `stationary`: random order.
+  `prevalence_step`: the first three chunks at half the clinic's referable rate, the rest at about
+  three times that (an outreach camp becomes a diabetic clinic; labels build the order and nothing
+  else). Held out: the old test split (258 patients, 55 referable), development data since §10.16.
+  `PART=val` scores the validation split instead, for a dress rehearsal.
+- *Arms.* All start as the device ships (tabletop BN statistics, shipped threshold), so they are
+  identical at chunk 0.
+
+  | Arm | Between chunks | Cutoff | Graded patients |
+  |---|---|---|---|
+  | `frozen` | nothing (the locked device) | shipped | none |
+  | `adabn` | full AdaBN on every capture so far | shipped | none |
+  | `shallow_em2` | the first half of the BN layers on every capture so far | em2 | none |
+  | `shallow_em2_guard` | `shallow_em2` behind the drift guard | em2 | none |
+  | `selftrain` | retrained on its own confident calls (1 logit either side of its cutoff) | em2 | none |
+  | `label_random` | retrained on 20 graded random patients per chunk; gated release | shipped, then the shipped device's referral share once a retrained model ships (amended 29 November) | 30 per chunk |
+  | `label_active` | the same, the 20 patients nearest the cutoff | as `label_random` | 30 per chunk |
+
+- *Drift guard (label-free).* Each new chunk against the captures already accepted, on the
+  tabletop-statistics scores (which never change): EM prevalence estimates more than 3
+  patient-bootstrap SEs apart, or PSI above 0.25 *and* beyond a patient-permutation null (p <= 0.01;
+  on small chunks PSI exceeds 0.25 by chance). An alarmed chunk stays out of the calibration pool
+  and nothing changes; two alarms in a row re-baseline the pool on the alarmed chunks. Simulated at
+  these sizes (100-patient chunks, compressed phone-like scores): a false alarm in 2 of 40
+  stationary streams; the step flagged at its own chunk in 14 of 20 streams, a chunk or two later in
+  2, missed in 3, and 1 stream alarmed before the step.
+- *Audit and release gate (labelled arms; amended 29 November, before any test-split run, see the
+  amendment below).* 10 random patients per chunk are graded and never trained on (the same patients
+  for both arms). A release is held until the audit holds 8 referable patients and one that is not;
+  until then the arm is the shipped device. After that a retrained challenger ships if its audit
+  patient AUROC is within 0.02 of the champion's. A released model's cutoff is not set by labels: it
+  refers the same share of the captured patients it was not trained on as the shipped device does,
+  both re-set after every chunk on every capture so far (`--cutoff rate`). Two cutoffs set
+  from the audit's labels are computed on the same models as diagnostics (`calibrated`, `audit`).
+  Training patients never set a cutoff, because a model's own training patients score optimistically.
+- *Retraining.* Every update restarts from the checkpoint, so no update compounds the last one. It
+  mixes the Canon training photos (every referable one plus random others, 4,000; the developer
+  holds their labels) with the phone photos, half of each batch of 32 from each, balanced within
+  each camera, BatchNorm in train mode (the mixed recipe). AdamW 1e-4 with warm-up and cosine decay;
+  4 passes over the phone photos, within 100-600 steps; GPU augmentation on photos decoded once into
+  memory. No EMA and no early stopping, because a clinic has no validation set.
+- *Measured.* After each chunk, on the held-out patients: per-patient sensitivity and specificity
+  at each arm's own cutoff (also at the shipped and em2 cutoffs), patient AUROC and patient oracle
+  specificity (the ranking), and the same at image level. Per chunk: the stream's own patients as
+  the model decided them at the time (prequential), and an audit monitor (alarm when the Wilson
+  upper 95 % bound of the audited referable patients' sensitivity drops below the 0.75 floor; it
+  changes nothing). References: that seed's `mixed` and phone-only checkpoints at their own
+  cutoffs, on the same patients. No output file lists a patient.
+
+**The lockbox stays shut.** §10.16's test patients were drawn from the old training patients,
+which is the pool this stream replays. Every real run therefore takes `--exclude-split-file
+lockbox/split_handheld_lockbox.csv --exclude-sha256 <its CSV fingerprint>`. Those 258 patients
+leave the stream and are never scored, graded or trained on, and a held-out split holding any of
+them is refused. `run_deployment_stream.sh` will not start without the file (it looks in `lockbox/`,
+then `~/oc_cutoff/lockbox/`) and checks it against §10.16's fingerprint `207f753f...8862`.
+
+**Reading (fixed before any real run; amend only before the first test-split run).** Per scenario,
+five runs (checkpoint seeds 0-4, one stream order each), held-out patients, each arm's own cutoff,
+paired by run:
+
+1. *Improves with use.* Patient oracle specificity and specificity are both higher at the last
+   chunk than as shipped, in at least 4 of 5 runs.
+2. *Does no harm.* No run falls below the 0.75 floor at any chunk, and mean last-chunk sensitivity is
+   at most one referable patient (0.018) below `frozen`'s. *Meets the targets* (mean last-chunk
+   sensitivity >= 0.85 and specificity >= 0.825) is reported for every arm and not expected of the
+   label-free ones.
+3. *A grader's labels or the model's own.* `label_random` minus `selftrain` in last-chunk oracle
+   specificity, above 0 in at least 4 of 5 runs.
+4. *Borderline or random patients.* `label_active` minus `label_random`, the same test. Otherwise:
+   no evidence that choosing whom to grade helps.
+5. *Guard.* Holds on the stationary stream are false alarms (simulation: about 1 stream in 20). On
+   `prevalence_step`, the chunk of the first alarm is compared with the chunk of the step. The guard
+   helps if its last-chunk sensitivity on `prevalence_step` is at least `shallow_em2`'s in 4 of 5
+   runs, at a specificity cost of no more than 0.02.
+6. *Audit monitor.* For each arm, the first chunk at which a 10-patient-per-chunk audit flags
+   sensitivity below the floor (reported, not judged).
+
+Expected from the sections above, so that a surprise shows: AdaBN's sensitivity falls with use;
+shallow + em2 stays about where it starts; self-training is the open question, since its own errors
+become its next training labels; the labelled arms climb toward `mixed` (oracle specificity 0.889)
+as labels accumulate.
+
+**First dress rehearsal (seed 0, the original cutoff rules, validation split, 29 November).** First a smoke run (job 5113772:
+3 chunks, 20-40 fine-tuning steps, 5 minutes) checked the pipeline on real photos. Then job
+5113783 ran the default settings, 21 minutes on one GPU (20 GB peak memory), with the validation
+split held out: 130 patients, 36 referable, so one referable patient is 2.8 points of sensitivity.
+Both ran from a copy in `~/oc_stream/`, and the lockbox exclusion removed exactly its 258 patients
+(1,032 photos). This is one seed on development data: leads, not results. The tables are in
+`exp_stream_val/` (gitignored), with the figures from `--plot`.
+
+| Per patient, last chunk (sens / spec / oracle spec) | `stationary` | `prevalence_step` |
+|---|---|---|
+| `frozen` (also every arm at chunk 0) | 0.806 / 0.871 / 0.796 | 0.806 / 0.871 / 0.796 |
+| `adabn` | 0.583 / 0.978 / 0.710 | 0.583 / 0.978 / 0.720 |
+| `shallow_em2` (`shallow_em2_guard` identical) | 0.806 / 0.774 / 0.720 | 0.806 / 0.774 / 0.720 |
+| `selftrain` | 0.750 / 0.817 / 0.688 | 0.806 / 0.796 / 0.785 |
+| `label_random` (180 graded patients) | 0.806 / 0.796 / 0.763 | 0.917 / 0.441 / 0.914 |
+| `label_active` (180 graded patients) | 0.861 / 0.677 / 0.785 | 0.917 / 0.495 / 0.753 |
+| `mixed` reference (photo cutoff, set on these patients) | 0.917 / 0.699 / 0.839 | 0.917 / 0.699 / 0.839 |
+
+- *No label-free arm improved the ranking.* AdaBN repeated the ladder's sensitivity collapse.
+  Shallow recalibration lowered patient oracle specificity from 0.796 to 0.720, and specificity at
+  the same sensitivity from 0.871 to 0.774. Self-training wandered: oracle specificity ranged
+  0.61-0.85 across chunks. Its own labels were 71-78 % precise on positives and 94 % on negatives,
+  and caught 66 % of referable photos.
+- *The drift guard never fired (seed 0 only; it did in two of the three seeds of the second
+  rehearsal, below).* On real phone scores EM sees the step at about half its size:
+  the true referable rate went from 0.10-0.13 to 0.30-0.42, the EM estimate from 0.04-0.07 to
+  0.15-0.21. The largest z was 2.4 (threshold 3) and PSI stayed at or below 0.12, so the guard arm
+  equalled `shallow_em2`. The simulation above had assumed a calibrated Platt map.
+- *Grader labels can move the ranking, but not reliably here.* `label_random` on `prevalence_step`
+  reached oracle specificity 0.914 at 180 graded patients (the phone-only reference's 0.914), but
+  on `stationary` it ended at 0.763. The gate shipped 2-3 of 6 challengers, on audits of 10-60
+  patients. Fine-tunes ran at the 100-step floor.
+- *The cutoff, not the ranking, failed the labelled arms.* em2's soft labels come from the shipped
+  model. On the retrained models they put the cutoff anywhere from 0.02 to 0.37, with specificity
+  0.50-0.84 at much the same ranking. The audit's patient cutoff rests on 8-16 referable patients:
+  it ranged from 0.01 to 0.49, and specificity fell as low as 0.34 when the audit had just reached
+  8 referable patients (`stationary`, chunk 3). On `prevalence_step` at chunk 6 it was 0.441 at an
+  oracle specificity of 0.914.
+
+**Amendment to the labelled arms' cutoff (29 November, before any test-split run; decided on the
+validation split: a check on saved scores, then a second rehearsal).** In the first rehearsal the
+cutoff of a labelled arm came from em2 or, once 8 audited patients were referable, from the Weibull
+position of 8-16 of them. Both put it anywhere from 0.01 to 0.49, and specificity fell to 0.34
+(above). The ranking was not the problem, so the amendment is about the cutoff only:
+
+- *A released model keeps the shipped device's referral share* (`--cutoff rate`, the default). The
+  share is the fraction of the clinic's captured patients the shipped device refers, measured on
+  the captured patients the model was not trained on (a model scores its own training patients
+  optimistically). The released model's cutoff is the one that refers the same share of those same
+  patients. It reads no label, and it is re-set after every chunk on every capture so far. At one
+  referral share sensitivity and specificity rise or fall together on the patients the share was
+  matched on. That does not carry over to new patients (second rehearsal, below). The shipped
+  device's operating point is the anchor, so the 0.85 sensitivity target is not what the cutoff aims
+  at. Until its first release `label_active` now picks the patients nearest the shipped cutoff (em2's
+  in the first rehearsal).
+- *Releases are held until the audit holds 8 referable patients and one that is not.* Until then the
+  arm is the shipped device. A release gate on an audit AUROC then compares at least a handful of
+  patients per class.
+- *Two cutoffs set from the audit's labels are logged on the same models as diagnostics, never
+  deployed:* `calibrated` (Firth-penalised Platt scaling of the patient scores on the audited
+  patients, then the highest cutoff whose expected sensitivity over every captured patient reaches
+  0.85) and `audit` (the Weibull position of §10.15). `--cutoff calibrated` and `--cutoff audit`
+  deploy one of them.
+
+*Check on saved scores (before the second rehearsal).* `cutoff_study.py` (deterministic) reads the
+five `mixed` models' scores on the phone validation patients (`exp_patient_cutoff/predictions.csv`,
+box; validation rows only) and replays them as a stream: 107 patients per chunk drawn from each
+seed's smoothed score distribution (referable rate 0.28, or 0.13 then 0.40 from chunk 4), 10
+patients audited per chunk, cumulative. Each rule's cutoff is read against the distribution the
+stream was drawn from, so sensitivity and specificity are exact. 5 seeds x 60 streams; mean ± SD:
+
+| Cutoff rule | chunk 2 (about 6 audited referable) | chunk 4 (about 11) | chunk 6 (about 17) |
+|---|---|---|---|
+| `rate` (deployed) | 0.84 ± 0.03 / 0.88 ± 0.02 | 0.84 ± 0.03 / 0.88 ± 0.02 | 0.84 ± 0.02 / 0.88 ± 0.02 |
+| `calibrated` | 0.87 ± 0.09 / 0.77 ± 0.17 | 0.86 ± 0.08 / 0.82 ± 0.12 | 0.86 ± 0.06 / 0.84 ± 0.09 |
+| `audit` (Weibull, once 8 are referable) | 0.86 ± 0.11 / 0.77 ± 0.18 (18 % of streams) | 0.85 ± 0.09 / 0.81 ± 0.15 | 0.85 ± 0.08 / 0.83 ± 0.12 |
+
+The `rate` rows above are optimistic: this run computed the shipped device's share from the streams'
+true labels, without the sampling noise of its actual referrals, and the simulated model's ranking
+and population never change. The script now draws the referrals (Slurm job 5114320, 10 audited per chunk). Corrected `rate`:
+0.84 ± 0.04 / 0.88 ± 0.03 at chunk 2 and 0.84 ± 0.03 / 0.88 ± 0.02 at chunk 6, the same on the step;
+`calibrated` 0.88 ± 0.08 / 0.77 ± 0.15 and 0.86 ± 0.06 / 0.84 ± 0.09; `audit` 0.84 ± 0.10 / 0.82 ± 0.14
+(18 % of streams) and 0.85 ± 0.08 / 0.82 ± 0.12. The order of the rules stands. The study cannot see a
+change of model or of population, which is what the second rehearsal adds. In the first version,
+specificity fell below 0.60 in none of the `rate` streams. It did in 21 % of the `calibrated` streams
+at chunk 2 (37 % in the prevalence-step scenario, 2 % at chunk 6), and in 17 % of the `audit`
+streams where it was available at chunk 2. Auditing 15 patients per chunk narrows the label-set
+cutoffs (`calibrated` at chunk 6, about 25 audited referable: 0.85 ± 0.06 / 0.85 ± 0.08), which is
+still several times as variable as the referral share; larger audits were not simulated. (The
+study's shipped-device operating point is the seed-0 rehearsal's 0.806 / 0.871; the stream itself
+uses the shipped device's referral rate on its own captures.)
+
+**Second dress rehearsal (seeds 0, 1 and 2, the amended cutoffs, validation split, 29 November).**
+Jobs 5113991-5113993, about 23 minutes each, from the copy in `~/oc_stream/` (default settings,
+`--cutoff rate`; the same lockbox exclusion, 258 patients / 1,032 photos out of the stream). An
+earlier submission of the same runs was cancelled because its cutoff pool still contained the
+models' own training patients. Held out: 130 patients, 36 referable (one is 2.8 points). Three
+seeds on development data are leads, not results; the tables and figures are in
+`exp_stream_val/` (gitignored), the first rehearsal's in `exp_stream_val_rehearsal1/`.
+
+| Last chunk, mean of 3 seeds (sens / spec / oracle spec) | `stationary` | `prevalence_step` |
+|---|---|---|
+| `frozen` (every arm at chunk 0; per seed 0.806 / 0.871, 0.861 / 0.688, 0.750 / 0.731) | 0.806 / 0.763 / 0.731 | 0.806 / 0.763 / 0.731 |
+| `adabn` | 0.611 / 0.957 / 0.627 | 0.620 / 0.957 / 0.631 |
+| `shallow_em2` | 0.898 / 0.527 / 0.663 | 0.898 / 0.527 / 0.663 |
+| `shallow_em2_guard` | 0.898 / 0.527 / 0.663 | 0.898 / 0.527 / 0.659 |
+| `selftrain` | 0.898 / 0.577 / 0.656 | 0.898 / 0.581 / 0.710 |
+| `label_random` (`rate`) | 0.806 / 0.821 / 0.692 | 0.824 / 0.792 / 0.771 |
+| `label_active` (`rate`) | 0.806 / 0.781 / 0.749 | 0.815 / 0.839 / 0.821 |
+| `mixed` reference (photo cutoff, set on these patients) | 0.917 / 0.756 / 0.871 | 0.917 / 0.756 / 0.871 |
+
+- *The cutoff no longer collapses, but it is not harmless.* Deployed labelled arms kept specificity
+  at or above 0.656 (as low as 0.344 in the first rehearsal) and sensitivity at or above 0.667
+  (0.806 in the first rehearsal, at much lower specificity) at every chunk of every run. Mean
+  last-chunk sensitivity stays within one referable patient of the frozen device's (0.806-0.824
+  against 0.806). On the same released models, cutoffs read from the audit's labels would have given
+  specificity 0.67-0.76 at sensitivity 0.81-0.86 (`calibrated`) or 0.60-0.66 at 0.86-0.90 (`audit`),
+  and em2 0.39-0.48 at 0.93-0.95 (last chunk, mean of 3 seeds, range over the four cells); the
+  shipped threshold is far too high for a retrained model (sensitivity 0.37-0.52, specificity
+  0.90-1.00).
+- *The sensitivity dips have two causes, and the cutoff is the larger one.* Below the 0.75 floor at some chunk: `label_random` in 1 of 6 runs (stationary seed 2, 0.722 at
+  chunk 4, against the frozen device's own 0.750 there) and `label_active` in 2 of 6 (stationary
+  seed 0: 0.667, 0.722 and 0.722 at chunks 3-5, 0.75 at the end; prevalence step seed 0: 0.722 at
+  the last two chunks). Against the frozen device on the same held-out patients:
+  `label_active` stationary ranked worse (oracle specificity -0.065; it also referred 6 points fewer
+  patients at chunk 3); `label_active` on the step ranked the same (0.000) and referred 7 points
+  fewer; `label_random` ranked better (+0.065) and referred 12 points fewer. One of the three runs is
+  a ranking loss a release gate could have stopped; two are a referral share that did not transfer.
+  Over all 35 released evaluations the held-out share differed from the frozen device's by 0.039 on
+  average (largest 0.124), mostly downwards, and sensitivity and specificity moved in opposite
+  directions in 7. (An earlier version of this paragraph blamed the gate for all three runs; that had
+  not been checked.)
+- *The audit gate carries no information at this size.* Over the 26 releases, the challenger's audit
+  AUROC change is unrelated to its held-out patient AUROC change (correlation 0.02; -0.11 with oracle
+  specificity). 8 of 26 releases ranked worse on the held-out patients than the model they replaced.
+  Judged one release at a time, a stricter margin does not help: at >= 0 it keeps 16 (6 worse), at
+  >= +0.02 6 (3 worse), at >= +0.05 1 (0 worse), and 12 referable patients with >= 0 keeps 9 (4
+  worse). Caveats: releases within a run are not independent, challengers rejected at -0.02 were not
+  scored on the held-out patients (which narrows the range), and the held-out set is itself 36
+  referable patients.
+- *Grader labels help on average, not in every run.* Against `frozen` (unchanged since chunk 0),
+  `label_random` changed specificity by +0.057 (stationary) and +0.029 (step) and oracle specificity
+  by -0.039 and +0.039; `label_active` by +0.018 and +0.075, and oracle specificity by +0.018 and
+  +0.090 (last chunk, mean of 3 seeds). Both oracle specificity and specificity rose from chunk 0 to
+  the last chunk in 1 of 3 runs for each labelled arm on the stationary stream and 2 of 3 on the
+  step, and never for a label-free arm (0 of 3 each). Against `selftrain`, oracle specificity is
+  higher in 5 of the 6 runs for `label_random` (mean +0.036 and +0.061); against `label_random`, in
+  5 of 6 for `label_active` (+0.057 and +0.050).
+- *The label-free arms are worse.* AdaBN repeated the sensitivity collapse (0.806 -> 0.611 / 0.620).
+  Shallow recalibration with em2, with or without the guard, lost 24 points of specificity (0.763 ->
+  0.527) at a higher sensitivity, and self-training 18-19 points; every one of them has a lower
+  oracle specificity than the frozen device (-0.02 to -0.10).
+- *The drift guard fires here.* It held the step's own chunk in two of three seeds (z 4.1 and 3.2
+  against a threshold of 3), re-baselined the following chunk in one of them, and never alarmed on
+  the stationary stream (0 of 3). Seed 0, where it did not fire, is the one the first rehearsal
+  looked at. Holding a chunk out changed little the tables can see (`shallow_em2_guard` against
+  `shallow_em2`: identical except oracle specificity 0.011 lower in one seed).
+
+*What the pre-registered readings will judge.* On these development numbers no arm meets reading 1
+(the labelled arms raise oracle specificity and specificity together in 1-2 of 3 runs, not 4 of 5),
+and both labelled arms would miss reading 2's floor in one run or more. Readings 3 and 4 (paired
+oracle specificity) are plausible either way. Tightening the gate on audit AUROC is not supported by
+the numbers above. What to change before the test run, if anything, is open.
+
+**A larger audit (sized 29 November, rehearsed 30 November: it does not help).** The gate's audit
+was too small to be informative (above), so its size was set before another rehearsal. Nothing else
+changes: `--cutoff rate`, 20 training patients, gate margin 0.02.
+
+*Rule, fixed before the numbers.* The smallest of 20, 30 or 40 audited patients per chunk at which, by
+the last chunk, the gate accepts a model whose true AUROC is 0.04 worse in at most 20 % of audits; 40
+if none does.
+
+*Power check* (`audit_power.py`, Slurm job 5114324, deterministic). Pairs of the five `mixed` models on
+the 129 phone validation patients, one model degraded by logit noise to a chosen AUROC gap; audits
+drawn with replacement at 23 % referable; share of audits on which the gate (margin 0.02) accepts:
+
+| Audited per chunk | Audited referable by chunk 6 | 0.04 better | equal | 0.02 worse | 0.04 worse |
+|---|---|---|---|---|---|
+| 10 (as rehearsed) | 14 | 0.932 | 0.774 | 0.540 | 0.333 |
+| 20 | 28 | 0.986 | 0.845 | 0.521 | 0.260 |
+| 30 | 41 | 0.995 | 0.906 | 0.506 | 0.203 |
+| 40 (chosen) | 55 | 0.999 | 0.925 | 0.522 | 0.162 |
+
+30 misses the rule by 0.003, inside the simulation's error; the rule was applied as written. No audit
+size rejects a model that is 0.02 worse, because the margin allows 0.02. The check reuses the same
+validation patients, so it describes the audit's noise and not transfer to new patients. Consequences
+of 40: 60 of about 107 patients graded per chunk instead of 30, and the hold (8 audited referable
+patients) lifts in chunk 1 or 2 instead of 2-5, so early releases come from 20-40 training patients.
+
+*Reading, fixed before the results* (jobs 5114325-5114327, seeds 0-2, validation split, output
+`~/oc_stream/rehearsal_val3_audit40/`). The larger audit helps only if both improve on the second
+rehearsal: releases ranking worse on the held-out patients below 31 % (8 of 26), and fewer than 3 of
+the 12 labelled runs below 0.75 sensitivity at some chunk. Reported beside them: runs with oracle
+specificity and specificity both up (6 of 12 before) and the audit-to-held-out AUROC correlation (0.02
+before). The runs are not strictly paired: a larger audit leaves fewer patients to train on.
+
+*Result* (read 1 December; jobs completed, 25-28 minutes each). Both conditions fail. 23 of 57
+releases (40 %) ranked worse on the held-out patients, against 31 % before, and 4 of the 12
+labelled runs fell below 0.75 sensitivity at some chunk (lowest 0.639; lowest specificity 0.613),
+against 3. Reported beside them: 3 of 12 runs raised oracle specificity and specificity together (6
+before), and the audit-to-held-out AUROC correlation rose from 0.02 to 0.23. The audit now follows
+the held-out patients a little, but the gate also passes more: 57 of 66 candidates (86 %) against 26
+of 44 (59 %). That is what the power check predicts for a non-inferiority margin when the models
+compared differ by less than 0.02. The mean held-out AUROC change per release was +0.004, so on 130
+patients the sign of one release's change is close to a coin toss; neither 31 % nor 40 % is precise,
+but a bigger audit did not stop worse models being released, because the margin lets through
+anything within 0.02. Released evaluations in which sensitivity and specificity moved in opposite
+directions against the frozen device: 23 of 61 (7 of 35 before). Last chunk, mean of three seeds
+(sensitivity / specificity / oracle specificity; frozen 0.806 / 0.763 / 0.731 throughout):
+
+| Arm | stationary, audit 10 | stationary, audit 40 | step, audit 10 | step, audit 40 |
+|---|---|---|---|---|
+| `label_random` | 0.806 / 0.821 / 0.692 | 0.824 / 0.796 / 0.717 | 0.824 / 0.792 / 0.771 | 0.843 / 0.796 / 0.760 |
+| `label_active` | 0.806 / 0.781 / 0.749 | 0.815 / 0.781 / 0.756 | 0.815 / 0.839 / 0.821 | 0.852 / 0.771 / 0.760 |
+
+Mean last-chunk sensitivity is higher in every cell, by one or two referable patients of 36 (0.028
+each), while three of the four cells hold a run below the floor at some chunk. By the rule, the
+audit stays at 10 patients per chunk, the `--k-audit` default. Comparison:
+`exp_stream_val/compare_audit.py` on `exp_stream_val/` and `exp_stream_val3_audit40/` (aggregate
+tables only, gitignored). The test split was run next with the design unchanged (below), rather
+than trying further changes on the same 130 validation patients.
+
+**Test-split result (1 December; jobs 5132231-5132235, seeds 0-4, one stream order each).** The
+design amended on 29 November, audit 10 patients per chunk, read once against the reading above
+(`exp_stream_val/readings.py` on `exp_stream/`, aggregate tables only, gitignored). Held out: the
+old test split, 257 patients per run, 55 referable, so one referable patient is 0.018. That split
+is development data since §10.16, but no setting of this experiment was chosen on it. The 258
+lockbox patients were excluded (fingerprint checked) and were not scored, graded or trained on. As
+shipped: sensitivity 0.800, specificity 0.822, oracle specificity 0.717 (mean of five; per run
+sensitivity 0.764-0.855, so no run starts below the floor). Last chunk, mean of five runs:
+
+| Arm | Stationary: sens / spec / oracle | Step: sens / spec / oracle | Reading 1: both up (stat., step; of 5) | Below 0.75 at some chunk (stat., step; of 5) |
+|---|---|---|---|---|
+| `frozen` | 0.800 / 0.822 / 0.717 | 0.800 / 0.822 / 0.717 | 0, 0 | 0, 0 |
+| `adabn` | 0.655 / 0.960 / 0.713 | 0.662 / 0.959 / 0.714 | 3, 3 | 5, 5 |
+| `shallow_em2` | 0.873 / 0.614 / 0.691 | 0.873 / 0.614 / 0.692 | 0, 0 | 0, 0 |
+| `shallow_em2_guard` | 0.869 / 0.614 / 0.691 | 0.876 / 0.618 / 0.697 | 0, 0 | 0, 0 |
+| `selftrain` | 0.902 / 0.604 / 0.755 | 0.873 / 0.581 / 0.717 | 0, 0 | 1, 2 |
+| `label_random` | 0.796 / 0.859 / 0.787 | 0.793 / 0.852 / 0.768 | **4, 4** | 2, 2 |
+| `label_active` | 0.760 / 0.838 / 0.729 | 0.731 / 0.854 / 0.737 | 2, 2 | 3, 3 |
+
+1. *Improves with use:* `label_random` only, in 4 of 5 runs in both scenarios (specificity +0.037
+   and +0.030, oracle specificity +0.070 and +0.051, mean). AdaBN raised both in 3 of 5 while
+   losing 0.14 sensitivity.
+2. *Does no harm:* no updating arm passes except the em2 pair, which hold the floor but give up 0.21
+   specificity. `label_random` keeps mean last-chunk sensitivity within one referable patient of
+   `frozen` (-0.004 and -0.007), but falls below the floor in 2 of 5 runs per scenario (0.727-0.745,
+   one or two of 55 referable patients short; seed 0's shipped device is itself one patient above
+   the floor). `label_active` falls further (mean -0.040 and -0.069, 3 of 5 runs below, lowest
+   0.655). Self-training dips below in 1 and 2 runs. No arm meets both targets (0.85 / 0.825).
+3. *A grader's labels or the model's own:* `label_random` minus `selftrain` in oracle specificity is
+   above 0 in 3 of 5 runs per scenario, so not shown, although the mean favours labels (+0.032,
+   +0.051).
+4. *Borderline or random patients:* 1 of 5 and 2 of 5. No evidence that choosing whom to grade
+   helps; here borderline picks did worse (mean sensitivity 0.036 and 0.062 lower than random).
+5. *Guard:* no holds on the stationary stream (0 of 5). On the step it held the step's own chunk
+   (4) in 4 of 5 runs. Its last-chunk sensitivity was at least `shallow_em2`'s in 5 of 5 at no
+   specificity cost (+0.004 specificity), so it passes as written; but four of the five are ties,
+   and in the fifth the guard is one referable patient ahead. Its effect is the held chunk, not a
+   different end point.
+6. *Audit monitor:* alarms only on AdaBN (1 of 5 runs per scenario, first at chunks 4 and 6). The
+   labelled arms' held-out dips of one or two patients did not show in the audit.
+
+Beside the readings. On the stream's own patients, as decided at the time (prequential, whole
+stream), `label_random` matched the frozen device (sensitivity 0.797 against 0.792, specificity
+0.846-0.849 against 0.846; 31 against 32 referable patients missed per run). Releases came late:
+chunks were held in 37 % (stationary) and 60 % (step) of cases until the audit had 8 referable
+patients, and 37 % and 27 % of candidates were accepted. The gain therefore shows on the held-out
+patients at the end, not on the patients seen during the deployment. Against the expectations above:
+AdaBN's sensitivity fell, as expected. Shallow + em2 moved at chunk 1 to a high-sensitivity,
+low-specificity point and stayed there. Self-training did not improve the ranking reliably. The
+labelled arms did not approach `mixed` (oracle specificity 0.889): `label_random` reached 0.787.
+The validation rehearsal, with half as many held-out patients and a shipped device of lower
+specificity (0.763), had `label_random` meeting reading 1 in 1 of 3 and 2 of 3 runs, against 4 of
+5 here.
+
+*The section's answer.* A model retrained on a grader's labels for 30 randomly chosen patients per
+chunk (20 to train on, 10 to audit), and kept at the shipped device's referral share, improved with
+use in ranking and specificity. But in 2 of 5 runs a release lost one or two referable patients
+below the floor, so by the reading fixed beforehand it is not shown to do no harm. Label-free
+updating did not improve the model: AdaBN cuts sensitivity, em2 and self-training trade
+specificity for sensitivity. Grading borderline patients was worse than grading random ones.
+
+**Run.** On the box the code needs this branch's next push (`~/Oculomics` is at 1a3765b; the
+rehearsals and the test run used the copy in `~/oc_stream/`, identical to this branch's
+`deployment_stream.py`, with outputs in `~/oc_stream/test_stream/`). Then, from `~/Oculomics` on the
+login node, one GPU job per seed (13-21 minutes each on the test run):
+
+    SB="-J oc_stream_val -t 3:00:00" bash slurm/submit.sh gpu env PART=val bash run_deployment_stream.sh 0
+    for s in 0 1 2 3 4; do SB="-J oc_stream$s -t 3:00:00" bash slurm/submit.sh gpu bash run_deployment_stream.sh $s; done
+    .venv/bin/python deployment_stream.py --summarize exp_stream     # once all five have finished
+
+`exp_stream/` holds aggregate tables only (no patient ids, no photos). Copied to the Mac,
+`python3 deployment_stream.py --summarize exp_stream --plot` draws one figure per scenario
+(sensitivity, specificity and oracle specificity against patients seen); the summary and the plot
+need only numpy, pandas and matplotlib.
+
+**Code and tests.** `deployment_stream.py`: the stream, the arms, the guard, the gate, the
+retraining, the cutoffs of a released model (`--cutoff`), the summary and `--plot`. The offline
+check of the cutoff rules is `cutoff_study.py` (`exp_patient_cutoff/predictions.csv`, validation
+rows; a table per scenario). The audit sizing is `audit_power.py` (the same predictions; pairs of
+models at a chosen AUROC gap, the gate's acceptance rate per audit size). `run_deployment_stream.sh`:
+one run per seed, idempotent, lockbox required. `tests/test_deployment_stream.py` (12),
+`tests/test_cutoff_study.py` (3) and `tests/test_audit_power.py` (2) check:
+
+- each scenario holds every patient once, and the step lands where it should;
+- the guard is quiet on one clinic (also on small chunks, where plain PSI fires by chance) and
+  alarms on a changed one;
+- EM recovers a shifted prevalence;
+- the pseudo-labels, the borderline pick, and per-patient outcomes equal to `patient_rule`'s;
+- the referral-share cutoff (a share reached exactly; the shipped device's own scores give a cutoff
+  at or above its threshold; the training patients left out of the pool), the Firth-calibrated cutoff (near 0.85 on
+  calibrated scores over 20 seeds, no answer with one class or a backwards slope) and the Weibull
+  one;
+- fine-tuning trains a copy and leaves the checkpoint alone;
+- end to end on a synthetic checkpoint: every arm is the same device as shipped, `frozen` never
+  changes, the label counts, the gate's holds and releases (none before the audit holds enough
+  referable patients; the deployed cutoff is the referral share afterwards) and the guard's actions,
+  every stream patient decided once per arm, the summary, the lockbox exclusion (patients dropped;
+  an overlapping held-out split or a wrong fingerprint refused), and `--cutoff calibrated`;
+- the cutoff study on synthetic validation scores (every rule reported, the referral share the most
+  stable, the validation rows only);
+- the power check (the degraded model reaches the requested AUROC gap, a larger audit rejects a
+  worse model more often, the validation rows only).
