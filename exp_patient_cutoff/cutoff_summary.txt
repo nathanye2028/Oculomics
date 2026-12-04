@@ -1,0 +1,79 @@
+PER-PATIENT CUTOFF, referable DR in any eye, phone test split (seeds [0, 1, 2, 3, 4]; targets sens >= 0.85, spec >= 0.825; meet = seeds meeting both)
+photo = the cutoff in use (set on validation PHOTOS; refer if any gradable photo reaches it). patient = the same decision, the cutoff set on validation PATIENTS (weibull quantile: on average 0.85 of new referable patients reach it). patient_eye_mean = each eye's photos averaged, the worse eye, cutoff the same way. patient_crossfit = the patient rule with the validation patients plus the other test folds setting each fold's cutoff (no patient judged by a cutoff its own label set). patient_at_<s> = the patient rule placed at validation sensitivity s. val_sens / val_spec = the cutoff on the validation patients that set it (in-sample). oracle_spec = specificity where the test patients' own ROC crosses sensitivity 0.85 (a ceiling, not a device). per1000 = per 1,000 phone patients screened.
+
+--- phone ---
+                  seeds  threshold  val_sensitivity  val_specificity  sensitivity  specificity  referred  per1000_missed  per1000_unnecessary  oracle_spec  meet
+rule                                                                                                                                                            
+photo                 5      0.146            0.894            0.738        0.898        0.722     0.411            21.7                217.8        0.832     0
+patient               5      0.269            0.861            0.845        0.836        0.819     0.321            34.9                141.9        0.832     1
+patient_eye_mean      5      0.174            0.861            0.841        0.840        0.814     0.326            34.1                145.7        0.831     0
+patient_crossfit      5      0.250              NaN              NaN        0.845        0.816     0.326             NaN                  NaN        0.832     1
+patient_at_0.875      5      0.181            0.889            0.783        0.873        0.750     0.383            27.1                195.3        0.832     0
+patient_at_0.9        5      0.133            0.917            0.735        0.898        0.704     0.425            21.7                231.8        0.832     0
+each rule minus photo, paired by seed (same patients):
+                  d_sens  d_spec  d_spec_min  d_spec_max  spec_up_seeds  seeds
+rule                                                                          
+patient           -0.062  +0.097      +0.059      +0.163              5      5
+patient_eye_mean  -0.058  +0.092      +0.054      +0.129              5      5
+patient_crossfit  -0.053  +0.094      +0.055      +0.184              5      5
+patient_at_0.875  -0.025  +0.029      -0.025      +0.084              3      5
+patient_at_0.9    +0.000  -0.018      -0.094      +0.035              1      5
+per seed, patients TP / FN / FP / TN: photo -> patient
+  seed 0: 49 / 6 / 47 / 155  ->  41 / 14 / 24 / 178
+  seed 1: 49 / 6 / 56 / 146  ->  49 / 6 / 41 / 161
+  seed 2: 49 / 6 / 58 / 144  ->  46 / 9 / 46 / 156
+  seed 3: 52 / 3 / 73 / 129  ->  47 / 8 / 40 / 162
+  seed 4: 48 / 7 / 47 / 155  ->  47 / 8 / 32 / 170
+
+--- mixed ---
+                  seeds  threshold  val_sensitivity  val_specificity  sensitivity  specificity  referred  per1000_missed  per1000_unnecessary  oracle_spec  meet
+rule                                                                                                                                                            
+photo                 5      0.277            0.917            0.744        0.887        0.772     0.369            24.0                178.3        0.874     0
+patient               5      0.536            0.861            0.862        0.829        0.891     0.263            36.4                 85.3        0.874     2
+patient_eye_mean      5      0.339            0.861            0.858        0.851        0.880     0.276            31.8                 93.8        0.893     4
+patient_crossfit      5      0.508              NaN              NaN        0.838        0.881     0.273             NaN                  NaN        0.874     1
+patient_at_0.875      5      0.463            0.889            0.837        0.847        0.859     0.292            32.6                110.1        0.874     3
+patient_at_0.9        5      0.313            0.917            0.759        0.891        0.785     0.360            23.3                168.2        0.874     1
+each rule minus photo, paired by seed (same patients):
+                  d_sens  d_spec  d_spec_min  d_spec_max  spec_up_seeds  seeds
+rule                                                                          
+patient           -0.058  +0.119      +0.050      +0.153              5      5
+patient_eye_mean  -0.036  +0.108      +0.054      +0.134              5      5
+patient_crossfit  -0.049  +0.109      +0.048      +0.146              5      5
+patient_at_0.875  -0.040  +0.087      +0.025      +0.119              5      5
+patient_at_0.9    +0.004  +0.013      -0.040      +0.054              4      5
+per seed, patients TP / FN / FP / TN: photo -> patient
+  seed 0: 49 / 6 / 52 / 150  ->  47 / 8 / 28 / 174
+  seed 1: 49 / 6 / 43 / 159  ->  45 / 10 / 17 / 185
+  seed 2: 49 / 6 / 46 / 156  ->  43 / 12 / 17 / 185
+  seed 3: 50 / 5 / 51 / 151  ->  46 / 9 / 20 / 182
+  seed 4: 47 / 8 / 38 / 164  ->  47 / 8 / 28 / 174
+
+--- mixed_sim ---
+                  seeds  threshold  val_sensitivity  val_specificity  sensitivity  specificity  referred  per1000_missed  per1000_unnecessary  oracle_spec  meet
+rule                                                                                                                                                            
+photo                 5      0.267            0.917            0.763        0.895        0.751     0.387            22.5                194.6        0.875     1
+patient               5      0.498            0.861            0.880        0.836        0.873     0.279            34.9                 99.2        0.875     3
+patient_eye_mean      5      0.335            0.861            0.884        0.836        0.889     0.266            34.9                 86.8        0.877     3
+patient_crossfit      5      0.469              NaN              NaN        0.846        0.866     0.286             NaN                  NaN        0.875     2
+patient_at_0.875      5      0.391            0.889            0.832        0.869        0.836     0.315            27.9                128.7        0.875     3
+patient_at_0.9        5      0.264            0.917            0.761        0.902        0.765     0.377            20.9                183.7        0.875     1
+each rule minus photo, paired by seed (same patients):
+                  d_sens  d_spec  d_spec_min  d_spec_max  spec_up_seeds  seeds
+rule                                                                          
+patient           -0.058  +0.122      +0.030      +0.193              5      5
+patient_eye_mean  -0.058  +0.138      +0.050      +0.193              5      5
+patient_crossfit  -0.049  +0.115      +0.025      +0.194              5      5
+patient_at_0.875  -0.025  +0.084      +0.000      +0.168              4      5
+patient_at_0.9    +0.007  +0.014      -0.099      +0.134              3      5
+per seed, patients TP / FN / FP / TN: photo -> patient
+  seed 0: 47 / 8 / 30 / 172  ->  47 / 8 / 24 / 178
+  seed 1: 51 / 4 / 58 / 144  ->  45 / 10 / 21 / 181
+  seed 2: 49 / 6 / 43 / 159  ->  47 / 8 / 35 / 167
+  seed 3: 49 / 6 / 58 / 144  ->  44 / 11 / 25 / 177
+  seed 4: 50 / 5 / 62 / 140  ->  47 / 8 / 23 / 179
+
+CHECKS (re-scored photos against what each run saved):
+  test photos re-scored vs the run's predictions file: max |difference| 3.52e-06 over 15480 photos; files matched in 15/15 runs
+  photo cutoff recomputed on the re-scored validation photos vs the stored one: max |difference| 1.04e-06
+  photo rule's patient counts = the run's referral.csv in 15/15 runs
