@@ -50,6 +50,8 @@ One look, as pre-registered (REPORT.md §10.16 and its addendum). Array 5114315,
 - Per-seed patient-bootstrap lower bounds: sensitivity 0.774-0.830, specificity 0.816-0.929. This lockbox draw is easier than the old test split (oracle specificity 0.969 against 0.909 for the same recipe).
 - Checks passed (5,160 re-scored photos, largest difference 2.0e-7; cutoffs and counts reproduced in 5/5 runs). Summaries in `exp_lockbox/` (ignored by git).
 - Secondary arm phone-only (1 December; array 5132209, scoring job 5132220; checks passed): 0.902 / 0.920, 5/5 seeds; summaries in `exp_lockbox_phone/`. mixed_sim not trained yet: its simulator profile was measured at 384 px and must be refit for 512 px.
+- Secondary arm mixed_sim (1 December; refit job 5132274, array 5132275, scoring job 5132276; checks passed): 0.905 / 0.882, 5/5 seeds; summaries and fit report in `exp_lockbox_mixed_sim/`. All three arms pass. The simulator was refit at 512 px on the lockbox train split: a refit on the old training photos was refused by the trainer's guard (561 bank photos in the lockbox validation / test split).
+- `phone_sim.py fit --target-split-file` (new): the handheld bank from the train split of a given split file (the trainer's `--split-file`) instead of the recomputed split; the profile records the file and its SHA-256. Test: `tests/test_phone_sim.py::test_fit_bank_can_come_from_a_split_file`.
 
 ## [Unreleased] — 2026-11-29 The larger model alone: adopted by the pre-declared rule; lockbox addendum  (branch `retinareach`)
 

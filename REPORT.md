@@ -1867,12 +1867,21 @@ Reported, not judged:
   `patient_eye_mean` 0.902 / 0.920, 5/5 seeds meeting both (TP / FN / FP / TN 50/5/10/192,
   51/4/23/179, 49/6/16/186, 50/5/17/185, 48/7/15/187); oracle specificity 0.970. On the lockbox it
   matches `mixed` (0.891 / 0.920), although on the old split phone-only was the weaker arm.
-- Secondary arm mixed_sim: not trained yet. Its simulator profile (`ck_phone_sim_v3`) was measured
-  at 384 px and the trainer refuses to render at 512 px without a refit (all five seeds stopped at
-  start-up, 1 December; nothing was trained or scored).
+- Secondary arm mixed_sim (same recipe; 1 December). Its 384 px simulator profile could not render at
+  512 px, and a 512 px refit on the old training photos was refused by the trainer, because 561 of its
+  bank photos are lockbox validation or test photos. The profile was refit on the lockbox train split
+  (`phone_sim.py fit --target-split-file`, new; job 5132274; `ck_phone_sim_v3_512_lockbox`, realism mean
+  gap 0.613 for the tabletop photos and 0.163 after simulation, against 0.574 and 0.157 for the 384 px
+  profile), so no lockbox test photo shapes the simulator. Array 5132275, scoring job 5132276; checks
+  passed (5,160 photos, largest difference 1.9e-7, counts equal `referral.csv` in 5/5 runs).
+  `patient_eye_mean` 0.905 / 0.882, 5/5 seeds meeting both (TP / FN / FP / TN 51/4/23/179,
+  50/5/20/182, 50/5/25/177, 49/6/30/172, 49/6/21/181); oracle specificity 0.960. The training jobs
+  rendered with the box repo's `phone_sim.py`; the change touches only the fit's photo selection.
+- All three arms pass on the lockbox: `mixed` 0.891 / 0.920, phone-only 0.902 / 0.920, mixed_sim
+  0.905 / 0.882.
 
 The summaries are in `exp_lockbox/` on the Mac (`cutoff_summary.txt`, `cutoff.csv`, `checks.csv`;
-ignored by git; phone-only in `exp_lockbox_phone/`). The photo-level `predictions.csv` stays on the lab box.
+ignored by git; phone-only in `exp_lockbox_phone/`, mixed_sim and its fit report in `exp_lockbox_mixed_sim/`). The photo-level `predictions.csv` stays on the lab box.
 
 **Code.** `train_phone_ceiling.py` stores the eye-mean cutoff (`thresholds["patient_eye_mean"]`; the
 checkpoint's `patient_cutoff` entry names it the primary) and writes `referral.csv` rows with
