@@ -42,6 +42,14 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-04 Pre-registered: the frozen recipe on every mBRSET patient (5-fold cross-validation)  (branch `retinareach`)
+
+Written; `make_cv_splits.py` and `cv_verdict.py` built and tested (`tests/test_cv_splits.py` 4, `tests/test_cv_verdict.py` 5); nothing run. While building the scorer a flaw was found and recorded in §10.19: the rule aims its cutoff at sensitivity 0.85, so a 95 % lower bound at 0.85 cannot be met by design. The bar must be settled before anything runs. REPORT.md §10.19.
+
+- 1,291 patients in 5 patient-level test folds (seed 20261204; per fold 130 validation patients from the rest, about 903 train), the frozen lockbox recipe (`mixed`, MobileNetV4-Medium at 512 px, `patient_eye_mean` at validation sensitivity 0.85), seeds 0-4: 25 runs. Every patient is scored once, by a model that never trained on them.
+- Endpoints, each on the five-seed mean of pooled sensitivity / specificity with a patient-bootstrap 95 % interval: (1) referable DR (299 referable), (2) IDx-DR's definition, referable DR or edema (308), same referrals. Pass with confidence if the lower bounds reach 0.85 and 0.825.
+- Reported, not judged: the 1,033 patients outside the development split, the lockbox patients alone, per-fold results, the edema head's AUROC. One look; folds and `cv_verdict.py` fingerprinted in an addendum before training.
+
 ## [Unreleased] — 2026-11-30 Lockbox test: the pre-registered rule passes  (branch `retinareach`)
 
 One look, as pre-registered (REPORT.md §10.16 and its addendum). Array 5114315, scoring job 5114316; the frozen terms were copied to the box before submission.

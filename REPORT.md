@@ -2589,3 +2589,85 @@ one run per seed, idempotent, lockbox required. `tests/test_deployment_stream.py
   stable, the validation rows only);
 - the power check (the degraded model reaches the requested AUROC gap, a larger audit rejects a
   worse model more often, the validation rows only).
+
+### 10.19 Pre-registration: the frozen recipe on every mBRSET patient (written 4 December 2026, before any of it is built or run)
+
+**Why.** The lockbox (§10.16) passed on 55 referable patients: the five-seed means cleared both
+targets, but each seed's 95 % interval for sensitivity reached down to 0.77-0.83, the draw was
+easier than the old test split, and the target ignored macular edema. This test answers the
+first three of those with the data in hand: every labelled mBRSET patient is scored once, by a
+model that never trained or tuned on them, with the recipe frozen now. It cannot answer the last
+two caveats (a second site, and a prospective clinic study); those need new data.
+
+**The data.** 1,291 mBRSET patients (5,164 photos); 1,287 graded for DR, 299 with referable DR
+(ICDR 2 or worse in any photo). 156 have macular edema in any photo; 9 of them have no
+referable DR, so IDx-DR's definition ("more than mild DR": ICDR 2 or worse, or edema) gives 308
+referable patients.
+
+**Folds.** A new script, `make_cv_splits.py`, seed 20261204, splits the patients into 5 test
+folds, stratified on the patient's referable-DR status and edema status, with no patient in two
+folds. For each fold, 130 validation patients are drawn from the other four folds (stratified the
+same way; the size of every earlier validation split) and the rest train (about 903 patients).
+So each fold's run has the lockbox's shape: train about 903, validation 130, test about 258.
+The tabletop side is unchanged: the Canon BRSET split `exp_rr_canon/seed<s>/split_tabletop.csv`.
+Fingerprints of the five split files go into the addendum below before any training starts.
+
+**Models.** The frozen recipe, nothing changed: arm `mixed` (Canon BRSET train split + phone
+photos, phone share 0.5), MobileNetV4-Medium (`timm:mobilenetv4_conv_medium.e500_r256_in1k`) at
+512 px, photo-level labels, the epoch by validation photo AUROC, batch 32 and the rest of
+`train_phone_ceiling.py`'s defaults, as in the lockbox run's job script. Seeds 0-4 on each fold:
+25 runs. The rule is `patient_eye_mean`: each eye's gradable photos averaged, the patient's
+score is the worse eye, referred at or above a cutoff placed on that run's validation patients at
+the Weibull plotting position for validation sensitivity 0.85. Every test patient is scored by
+the five runs of the fold that holds them out.
+
+**Endpoints.** For each seed, sensitivity and specificity are pooled over the five folds (each
+patient counted once); the estimate is the mean over the five seeds. The 95 % interval is a
+patient bootstrap (2,000 resamples of patients, stratified by fold, the five-seed mean
+recomputed each time; percentile interval). A patient with no gradable photo is a retake,
+reported, not scored.
+
+1. *Primary: referable DR.* Truth = ICDR 2 or worse in any graded photo. **Pass with
+   confidence** if the interval's lower bound is at least 0.85 for sensitivity and at least 0.825
+   for specificity.
+2. *IDx-DR's definition.* The same referrals (the rule is not changed or re-cut), with truth =
+   ICDR 2 or worse or edema in any graded photo. Pass with confidence on the same bounds.
+
+Each endpoint is its own claim and is reported whatever the other shows. Point estimates are
+reported beside the bounds, with the per-seed numbers and the seeds meeting both targets.
+
+**Reported, not judged.**
+
+- *Without the development patients.* The recipe was chosen on the old test split (258 patients,
+  §10.17 and §10.17.1), so the same numbers are given for the 1,033 other patients. The lockbox
+  patients were read once (§10.16); they stay in, and are also given on their own.
+- Per fold: sensitivity, specificity, the cutoff and the validation sensitivity it gave.
+- The edema head's own per-patient AUROC on the pooled test predictions (no cutoff is placed).
+
+**One look.** The five fold files and the scoring code (`cv_verdict.py`, with tests) are written,
+fingerprinted and recorded in a dated addendum here before the first training job. The first
+complete set of 25 runs is the result: no rerun, no fold or seed added or dropped, no change of
+recipe, rule, cutoff or bar after it. A run that crashes before writing `referral.csv` may be
+restarted.
+
+**What to expect.** This bar is harder than the lockbox's. With about 299 referable patients the
+interval is about ±0.035 wide, so the point estimate has to reach about 0.885 for the lower bound
+to clear 0.85. The two earlier phone test splits gave 0.855 (old test, development data) and
+0.891 (lockbox) for this recipe. A failure here would not undo the lockbox pass. It would mean
+the recipe's sensitivity is not shown to exceed 0.85 with 95 % confidence, and that is reported
+as such. The specificity bound is not expected to bind (0.902-0.920 on those splits, with about
+980 non-referable patients).
+
+**Found while building the scorer (4 December, before any fold was built on the box or any model
+trained).** The bar above cannot be met as designed. The rule places its cutoff where, on
+average, 85 % of new referable patients reach it, so the expected test sensitivity is 0.85
+whatever the model's ranking: a perfectly ranking synthetic model scored 0.843 in
+`tests/test_cv_verdict.py`. A 95 % lower bound at or above 0.85 then needs luck in where the five
+validation splits put the cutoffs, and the interval as specified holds those cutoffs fixed, so it
+does not count that luck. The lockbox's 0.891 against its validation target of 0.85 is an example
+of that luck. The "what to expect" paragraph above is wrong on this point. On the existing splits,
+the obvious amendment trades one bound for the other: at validation target 0.90 the same recipe
+gave specificity 0.822 (old test split) and 0.826 (lockbox, five-seed means), so the
+specificity bound would fail instead. No amendment is made yet; the folds and the scorer are built
+and tested (`make_cv_splits.py`, `cv_verdict.py`, `tests/test_cv_splits.py`, `tests/test_cv_verdict.py`),
+and nothing is run until the bar is settled.
