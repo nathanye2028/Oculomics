@@ -42,6 +42,13 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-09 Cross-validation pre-registration amended: point-estimate bar  (branch `retinareach`)
+
+Nothing run. REPORT.md §10.19, amendment of 9 December.
+
+- Pass, per endpoint: five-seed mean of fold-pooled sensitivity >= 0.85 and specificity >= 0.825, over every mBRSET patient (about 299 / 308 referable). The 95 % interval is reported, not judged; its bootstrap now resamples validation patients too and re-places each run's cutoff, so it counts where the cutoffs land. The rule at validation sensitivity 0.875 and 0.90 is reported as an operating table.
+- `cv_verdict.py` rewritten for this (class `CV`, `evaluate`, `verdict_lines`); `tests/test_cv_verdict.py` (5) rewritten, `tests/test_cv_splits.py` (4) unchanged.
+
 ## [Unreleased] — 2026-12-04 Pre-registered: the frozen recipe on every mBRSET patient (5-fold cross-validation)  (branch `retinareach`)
 
 Written; `make_cv_splits.py` and `cv_verdict.py` built and tested (`tests/test_cv_splits.py` 4, `tests/test_cv_verdict.py` 5); nothing run. While building the scorer a flaw was found and recorded in §10.19: the rule aims its cutoff at sensitivity 0.85, so a 95 % lower bound at 0.85 cannot be met by design. The bar must be settled before anything runs. REPORT.md §10.19.

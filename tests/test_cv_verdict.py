@@ -35,72 +35,81 @@ def _setup(tmp_path, rng, n=500, sep=2.5, edema_only_low=True):
     return lab, pd.DataFrame(rows), fdir
 
 
-def test_a_well_separated_model_passes_and_the_interval_brackets_the_estimate(tmp_path):
-    lab, pred, fdir = _setup(tmp_path, np.random.default_rng(0), sep=6.0)
-    per, runs = cvv.referrals(pred, cvv.read_folds(str(fdir)))
-    assert len(per) == lab.patient.nunique() and len(runs) == 25
-    per = cvv.add_idx_truth(per, mk.patient_truth(lab, "edema"))
-    table, lines = cvv.verdict(per, runs, cvv.SEEDS, 300)
-    r = table[(table.endpoint.str.startswith("1")) & (table.patients_set == "all patients")].iloc[0]
-    assert r.sens_lo <= r.sensitivity <= r.sens_hi and r.spec_lo <= r.specificity <= r.spec_hi
+def _cv(tmp_path, seed, **kw):
+    lab, pred, fdir = _setup(tmp_path, np.random.default_rng(seed), **kw)
+    cv = cvv.CV(pred, cvv.read_folds(str(fdir)))
+    per = cvv.add_idx_truth(cv.per, mk.patient_truth(lab, "edema"))
+    return lab, pred, fdir, cv, per
+
+
+def _row(t, ep="1", target=0.85, name="all patients"):
+    return t[(t.endpoint.str.startswith(ep)) & (t.patients_set == name) & (t.val_target == target)].iloc[0]
+
+
+def test_the_rule_aims_at_its_target_and_the_verdict_is_on_point_estimates(tmp_path):
+    lab, pred, fdir, cv, per = _cv(tmp_path, 0, sep=6.0)
+    assert len(per) == lab.patient.nunique() and len(cv.runs) == 25
+    t = cvv.evaluate(cv, per, cvv.subsets_for(per), (0.85, 0.90), 200)
+    r = _row(t)
     assert r.positives == int((mk.patient_truth(lab) == 1).sum())
-    assert runs.val_sensitivity.between(0.80, 0.95).all()                  # the Weibull cutoff, in-sample (near 0.85)
-    # a perfect ranking still gives sensitivity near the cutoff's target, 0.85, so its lower
-    # bound cannot clear 0.85: the rule aims at 0.85, it does not exceed it
-    assert r.specificity == 1.0 and abs(r.sensitivity - 0.85) < 0.04 and "NOT SHOWN" in lines[0]
-    perfect = per.copy()
-    for s in cvv.SEEDS:
-        perfect[f"flag_{s}"] = perfect["dr"] == 1
-    assert "PASS WITH CONFIDENCE" in cvv.verdict(perfect, runs, cvv.SEEDS, 200)[1][0]
+    assert r.sens_lo <= r.sensitivity <= r.sens_hi and r.spec_lo <= r.specificity <= r.spec_hi
+    # a perfect ranking: specificity 1, sensitivity near the cutoff's target (it aims, it does not exceed)
+    assert r.specificity == 1.0 and abs(r.sensitivity - 0.85) < 0.04
+    line = cvv.verdict_lines(t)[0]
+    assert ("PASS" in line.split("->")[1]) == (r.sensitivity >= 0.85 and r.specificity >= 0.825)
+    assert "reported, not judged" in line
+    hi = _row(t, target=0.90)                                             # the operating table moves the right way
+    assert hi.sensitivity >= r.sensitivity and abs(hi.sensitivity - 0.90) < 0.04
 
 
-def test_a_weak_model_is_not_shown_and_the_width_is_binomial(tmp_path):
-    lab, pred, fdir = _setup(tmp_path, np.random.default_rng(1), n=600, sep=0.8)
-    per, runs = cvv.referrals(pred, cvv.read_folds(str(fdir)))
-    per = cvv.add_idx_truth(per, mk.patient_truth(lab, "edema"))
-    table, lines = cvv.verdict(per, runs, cvv.SEEDS, 400)
-    r = table.iloc[0]
-    assert "NOT SHOWN" in lines[0]
+def test_the_interval_counts_where_the_cutoffs_land(tmp_path):
+    lab, pred, fdir, cv, per = _cv(tmp_path, 1, n=600, sep=2.0)
+    F0, c0 = cv.flags(0.85)
+    rng = np.random.default_rng(0)
+    vidx = {k: rng.integers(0, len(cv.val[(k, 0)][0]), size=len(cv.val[(k, 0)][0])) for k in cv.fold_pos}
+    F1, c1 = cv.flags(0.85, vidx)
+    assert c0 != c1 and not np.array_equal(F0, F1)                        # resampled validation re-places cutoffs
+    assert np.array_equal(cv.flags(0.85)[0], F0)                          # and the point estimate is unchanged
+    t = cvv.evaluate(cv, per, cvv.subsets_for(per), (0.85,), 300)
+    r = _row(t)
     half = (r.sens_hi - r.sens_lo) / 2
     binom = 1.96 * np.sqrt(r.sensitivity * (1 - r.sensitivity) / r.positives)
-    assert 0 < half < 1.3 * binom          # patients resampled; the synthetic seeds' noise is independent, so it can be narrower
+    assert half > 0.5 * binom                                             # not narrower than the test sample alone allows
+
+
+def test_a_weak_model_fails_on_specificity(tmp_path):
+    lab, pred, fdir, cv, per = _cv(tmp_path, 2, n=600, sep=0.8)
+    t = cvv.evaluate(cv, per, cvv.subsets_for(per), (0.85,), 0)
+    assert _row(t).specificity < 0.825 and "FAIL" in cvv.verdict_lines(t)[0]
 
 
 def test_idx_truth_adds_edema_only_patients_with_the_same_referrals(tmp_path):
-    lab, pred, fdir = _setup(tmp_path, np.random.default_rng(2), sep=6.0)
-    per, runs = cvv.referrals(pred, cvv.read_folds(str(fdir)))
-    ed = mk.patient_truth(lab, "edema")
-    per = cvv.add_idx_truth(per, ed)
+    lab, pred, fdir, cv, per = _cv(tmp_path, 3, sep=6.0)
     only = per.index[(per.dr == 0) & (per.edema == 1)]
     assert len(only) > 0 and (per.loc[only, "idx"] == 1).all()
     assert ((per.dr == 1) <= (per.idx == 1)).all()
-    t, _ = cvv.verdict(per, runs, cvv.SEEDS, 0)
-    one, two = t[t.endpoint.str.startswith("1")].iloc[0], t[t.endpoint.str.startswith("2")].iloc[0]
+    t = cvv.evaluate(cv, per, cvv.subsets_for(per), (0.85,), 0)
+    one, two = _row(t, "1"), _row(t, "2")
     assert two.positives == one.positives + len(only)
     assert two.sensitivity < one.sensitivity                              # edema-only patients score low: missed
-    flags = per[[f"flag_{s}" for s in cvv.SEEDS]]
-    assert flags.equals(per[[f"flag_{s}" for s in cvv.SEEDS]])            # referrals untouched
+    assert len(cvv.verdict_lines(t)) == 2
 
 
 def test_subsets_and_refusals(tmp_path):
-    lab, pred, fdir = _setup(tmp_path, np.random.default_rng(3), sep=3.0)
-    folds = cvv.read_folds(str(fdir))
-    per, runs = cvv.referrals(pred, folds)
-    per = cvv.add_idx_truth(per, mk.patient_truth(lab, "edema"))
+    lab, pred, fdir, cv, per = _cv(tmp_path, 4, sep=3.0)
     scored = per.index[per.gradable.astype(bool) & per.dr.notna()]
-    dev = set(scored[:100])
-    t, _ = cvv.verdict(per, runs, cvv.SEEDS, 0, dev=dev, lockbox=set(scored[100:200]))
-    a = t[t.endpoint.str.startswith("1")].set_index("patients_set")
-    assert a.loc["without the development patients", "patients"] == a.loc["all patients", "patients"] - 100
-    assert a.loc["lockbox test patients only", "patients"] == 100
+    t = cvv.evaluate(cv, per, cvv.subsets_for(per, dev=set(scored[:100]), lockbox=set(scored[100:200])), (0.85,), 0)
+    assert _row(t, name="without the development patients").patients == _row(t).patients - 100
+    assert _row(t, name="lockbox test patients only").patients == 100
+    folds = cvv.read_folds(str(fdir))
     with pytest.raises(SystemExit, match="incomplete"):
-        cvv.referrals(pred[~((pred.run.str.contains("fold2")) & (pred.seed == 3))], folds)
+        cvv.CV(pred[~((pred.run.str.contains("fold2")) & (pred.seed == 3))], folds)
     bad = pred.copy()
     bad.loc[(bad.run.str.contains("fold0")) & (bad.part == "test"), "part"] = "val"
     with pytest.raises(SystemExit, match="differ from the fold file"):
-        cvv.referrals(bad, folds)
+        cvv.CV(bad, folds)
     with pytest.raises(SystemExit, match="one arm"):
-        cvv.referrals(pred.assign(arm=np.where(pred.seed == 0, "phone", "mixed")), folds)
+        cvv.CV(pred.assign(arm=np.where(pred.seed == 0, "phone", "mixed")), folds)
 
 
 def test_command_line_writes_the_report_and_reads_the_edema_head(tmp_path):
@@ -117,6 +126,6 @@ def test_command_line_writes_the_report_and_reads_the_edema_head(tmp_path):
     assert cvv.main(["--predictions", str(pf), "--fold-dir", str(fdir), "--labels", str(lf), "--n-boot", "50",
                      "--edema-from-runs", "--out", str(out)]) == 0
     txt = out.read_text()
-    assert "ENDPOINT 1 referable DR" in txt and "ENDPOINT 2 IDx-DR" in txt
+    assert "ENDPOINT 1 referable DR" in txt and "ENDPOINT 2 IDx-DR" in txt and "0.875" in txt
     assert "AUROC (mean over seeds): 1.000" in txt
     assert (tmp_path / "out" / "cv_verdict.csv").exists() and (tmp_path / "out" / "cv_verdict_folds.csv").exists()

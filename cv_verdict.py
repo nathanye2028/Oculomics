@@ -1,4 +1,4 @@
-"""The verdict of the pre-registered cross-validation (REPORT §10.19).
+"""The verdict of the pre-registered cross-validation (REPORT §10.19, as amended 9 December).
 
 Reads ``patient_cutoff.py``'s photo predictions for the 25 runs (5 folds x seeds 0-4;
 one row per photo x split x run: run, arm, seed, part, file, patient, eye, gradable,
@@ -8,21 +8,24 @@ on that run's validation patients at the Weibull position for validation sensiti
 and refers that run's test patients. Each patient is a test patient in exactly one fold,
 so per seed the five folds' referrals cover every patient once.
 
-Endpoints (each its own claim): sensitivity and specificity pooled over the folds per
-seed, then the mean over seeds, with a 95 % percentile interval from a patient bootstrap
-(``--n-boot`` 2,000 resamples of test patients within each fold; the same resample for
-every seed; the 25 models and their cutoffs held fixed).
+Endpoints (each its own claim), on the mean over seeds of the fold-pooled rates:
 
 1. referable DR: truth = ICDR 2 or worse in any graded photo;
 2. IDx-DR's definition: truth = referable DR or edema in any graded photo (1 if either;
    0 if DR is graded not referable and no photo is graded edema; ungraded otherwise);
    the same referrals.
 
-Pass with confidence: both lower bounds at the targets (sensitivity 0.85, specificity
-0.825). Reported, not judged: the same numbers without the development patients (the old
-split's test patients, ``--dev-split-file``), the lockbox test patients alone
-(``--lockbox-split-file``), per seed and per fold, and the edema head's per-patient AUROC
-(``--edema-from-runs``: each run's saved ``predictions_<arm>.csv``).
+**Pass** if the mean sensitivity is at least 0.85 and the mean specificity at least 0.825
+(point estimates). The 95 % interval is reported, not judged: a bootstrap (``--n-boot``
+2,000) that resamples each fold's test patients and each fold's validation patients, and
+re-places every run's cutoff on its resampled validation patients, so it counts where the
+cutoffs land as well as which patients were tested. One resample of a fold serves all
+five seeds.
+
+Also reported, not judged: the rule at validation targets 0.875 and 0.90 (an operating
+table); the same numbers without the development patients (``--dev-split-file``: the old
+split's test patients) and for the lockbox test patients alone (``--lockbox-split-file``);
+per seed and per fold; the edema head's per-patient AUROC (``--edema-from-runs``).
 
     python cv_verdict.py --predictions exp_cv/predictions.csv --fold-dir cv \\
         --root /data/users4/nshaik3/Datasets/mBRSET \\
@@ -44,11 +47,11 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from make_lockbox_split import patient_truth  # noqa: E402
 from metadata_model import _auc  # noqa: E402
-from patient_cutoff import patient_cutoff  # noqa: E402
 from patient_rule import patient_scores  # noqa: E402
 
 TARGET_SENS, TARGET_SPEC = 0.85, 0.825
-VAL_TARGET = 0.85
+PRIMARY_TARGET = 0.85
+REPORTED_TARGETS = (0.875, 0.90)
 AGG = "eye_mean"
 FOLDS, SEEDS = 5, (0, 1, 2, 3, 4)
 BOOT_SEED = 20261204
@@ -71,45 +74,70 @@ def read_folds(fold_dir: str, folds: int = FOLDS) -> Dict[int, pd.DataFrame]:
     return out
 
 
-def referrals(pred: pd.DataFrame, folds: Dict[int, pd.DataFrame], seeds: Sequence[int] = SEEDS
-              ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """One row per patient (fold, gradable, dr truth, flag_<seed>) and one row per run
-    (fold, seed, cutoff, validation sensitivity). Refuses an incomplete or inconsistent set."""
-    pred = pred.assign(patient=pred["patient"].astype(str), fold=pred["run"].map(fold_of_run))
-    if pred["arm"].nunique() != 1:
-        raise SystemExit(f"[fatal] one arm expected, found {sorted(pred['arm'].unique())}")
-    have = set(map(tuple, pred[["fold", "seed"]].drop_duplicates().to_numpy()))
-    want = {(k, s) for k in folds for s in seeds}
-    if have != want:
-        raise SystemExit(f"[fatal] incomplete or extra runs: missing {sorted(want - have)}, "
-                         f"extra {sorted(have - want)}; no verdict")
-    if pred.groupby(["fold", "seed"])["run"].nunique().max() > 1:
-        raise SystemExit("[fatal] two runs for one fold and seed")
-    base, runs = None, []
-    for k, fdf in folds.items():
-        want_test = set(fdf.loc[fdf["split"] == "test", "patient"].astype(str))
-        want_val = set(fdf.loc[fdf["split"] == "val", "patient"].astype(str))
-        for s in seeds:
-            g = pred[(pred["fold"] == k) & (pred["seed"] == s)]
-            if set(g.loc[g["part"] == "test", "patient"]) != want_test or set(g.loc[g["part"] == "val", "patient"]) != want_val:
-                raise SystemExit(f"[fatal] fold {k} seed {s}: its val/test patients differ from the fold file")
-            pv = patient_scores(g[g["part"] == "val"], AGG)
-            pt = patient_scores(g[g["part"] == "test"], AGG)
-            cut = patient_cutoff(pv, VAL_TARGET)
-            okv = pv["gradable"].astype(bool) & pv["truth"].notna() & pv["score"].notna()
-            vsens = float((pv.loc[okv & (pv["truth"] == 1), "score"] >= cut).mean())
-            runs.append({"fold": k, "seed": s, "run": g["run"].iloc[0], "cutoff": cut, "val_sensitivity": vsens})
-            t = pt.assign(fold=k, flag=(pt["score"] >= cut) & pt["score"].notna())
-            col = t[["fold", "gradable", "truth"]].rename(columns={"truth": "dr"})
-            if base is None:
-                base = col.copy()
-            elif k not in set(base["fold"]):
-                base = pd.concat([base, col])
-            base.loc[t.index, f"flag_{s}"] = t["flag"].to_numpy()
-    base = base.sort_index()
-    if base.index.duplicated().any():
-        raise SystemExit("[fatal] a patient is a test patient in two folds")
-    return base, pd.DataFrame(runs)
+def weibull_cutoff(pos_scores: np.ndarray, target: float) -> float:
+    """``patient_cutoff.cutoff_at`` (weibull) from the referable validation scores alone."""
+    s = pos_scores[np.isfinite(pos_scores)]
+    return float(np.quantile(s, 1.0 - target, method="weibull")) if len(s) else float("nan")
+
+
+class CV:
+    """The 25 runs' patient scores. ``per``: one row per patient (fold, gradable, dr);
+    ``test[(k, s)]``: test scores in ``per`` order (NaN outside fold k or without a
+    gradable photo); ``val[k]``: fold k's validation patients (truth, scored), and
+    ``vscore[(k, s)]`` their scores."""
+
+    def __init__(self, pred: pd.DataFrame, folds: Dict[int, pd.DataFrame], seeds: Sequence[int] = SEEDS):
+        pred = pred.assign(patient=pred["patient"].astype(str), fold=pred["run"].map(fold_of_run))
+        if pred["arm"].nunique() != 1:
+            raise SystemExit(f"[fatal] one arm expected, found {sorted(pred['arm'].unique())}")
+        have = set(map(tuple, pred[["fold", "seed"]].drop_duplicates().to_numpy()))
+        want = {(k, s) for k in folds for s in seeds}
+        if have != want:
+            raise SystemExit(f"[fatal] incomplete or extra runs: missing {sorted(want - have)}, "
+                             f"extra {sorted(have - want)}; no verdict")
+        if pred.groupby(["fold", "seed"])["run"].nunique().max() > 1:
+            raise SystemExit("[fatal] two runs for one fold and seed")
+        self.seeds, self.arm = list(seeds), pred["arm"].iloc[0]
+        parts, tests, vals, runs = [], {}, {}, []
+        for k, fdf in folds.items():
+            want_test = set(fdf.loc[fdf["split"] == "test", "patient"].astype(str))
+            want_val = set(fdf.loc[fdf["split"] == "val", "patient"].astype(str))
+            for s in seeds:
+                g = pred[(pred["fold"] == k) & (pred["seed"] == s)]
+                if (set(g.loc[g["part"] == "test", "patient"]) != want_test
+                        or set(g.loc[g["part"] == "val", "patient"]) != want_val):
+                    raise SystemExit(f"[fatal] fold {k} seed {s}: its val/test patients differ from the fold file")
+                pv = patient_scores(g[g["part"] == "val"], AGG).sort_index()
+                pt = patient_scores(g[g["part"] == "test"], AGG).sort_index()
+                okv = pv["gradable"].astype(bool) & pv["truth"].notna() & pv["score"].notna()
+                vals[(k, s)] = (pv.loc[okv, "truth"].to_numpy(dtype=int), pv.loc[okv, "score"].to_numpy(dtype=float))
+                tests[(k, s)] = pt["score"].where(pt["gradable"].astype(bool))
+                runs.append({"fold": k, "seed": s, "run": g["run"].iloc[0]})
+                if s == seeds[0]:
+                    parts.append(pt[["gradable", "truth"]].rename(columns={"truth": "dr"}).assign(fold=k))
+        per = pd.concat(parts).sort_index()
+        if per.index.duplicated().any():
+            raise SystemExit("[fatal] a patient is a test patient in two folds")
+        self.per = per
+        self.runs = pd.DataFrame(runs)
+        self.fold_pos = {k: np.flatnonzero(per["fold"].to_numpy() == k) for k in folds}
+        self.test = {key: v.reindex(per.index).to_numpy(dtype=float) for key, v in tests.items()}
+        self.val = vals
+
+    def flags(self, target: float, val_idx: Optional[Dict[int, np.ndarray]] = None) -> Tuple[np.ndarray, Dict]:
+        """Referral flags, seeds x patients, and the cutoffs; ``val_idx`` resamples each
+        fold's validation patients (indices into that fold's scored validation patients)."""
+        F = np.zeros((len(self.seeds), len(self.per)))
+        cuts = {}
+        for (k, s), sc in self.test.items():
+            y, v = self.val[(k, s)]
+            if val_idx is not None:
+                y, v = y[val_idx[k] % len(y)], v[val_idx[k] % len(v)]
+            c = weibull_cutoff(v[y == 1], target)
+            cuts[(k, s)] = c
+            pos = self.fold_pos[k]
+            F[self.seeds.index(s), pos] = np.nan_to_num(sc[pos] >= c, nan=0.0)
+        return F, cuts
 
 
 def add_idx_truth(per: pd.DataFrame, edema: pd.Series) -> pd.DataFrame:
@@ -124,29 +152,88 @@ def rates(y: np.ndarray, F: np.ndarray, w: np.ndarray) -> Tuple[np.ndarray, np.n
     return (F * pos).sum(1) / pos.sum(), ((1 - F) * neg).sum(1) / neg.sum()
 
 
-def endpoint(per: pd.DataFrame, truth: str, mask: pd.Series, seeds: Sequence[int], n_boot: int,
-             rng: np.random.Generator) -> Dict[str, object]:
-    ok = mask & per["gradable"].astype(bool) & per[truth].notna()
-    d = per[ok]
-    y = d[truth].to_numpy(dtype=float)
-    F = np.vstack([d[f"flag_{s}"].to_numpy(dtype=float) for s in seeds])
-    se, sp = rates(y, F, np.ones(len(d)))
-    out = {"patients": int(len(d)), "positives": int(y.sum()), "sensitivity": float(se.mean()),
-           "specificity": float(sp.mean()), "seed_sens": se, "seed_spec": sp,
-           "seeds_meeting_both": int(((se >= TARGET_SENS) & (sp >= TARGET_SPEC)).sum())}
-    if n_boot:
-        folds = d["fold"].to_numpy()
-        groups = [np.flatnonzero(folds == k) for k in np.unique(folds)]
-        bs = np.empty((n_boot, 2))
-        for b in range(n_boot):
-            w = np.zeros(len(d))
-            for gi in groups:
-                w += np.bincount(rng.choice(gi, size=len(gi), replace=True), minlength=len(d))
-            s1, s2 = rates(y, F, w)
-            bs[b] = s1.mean(), s2.mean()
-        lo, hi = np.percentile(bs, [2.5, 97.5], axis=0)
-        out.update({"sens_lo": float(lo[0]), "sens_hi": float(hi[0]), "spec_lo": float(lo[1]), "spec_hi": float(hi[1])})
-    return out
+def evaluate(cv: CV, per: pd.DataFrame, subsets: List[Tuple[str, np.ndarray]], targets: Sequence[float],
+             n_boot: int, seed: int = BOOT_SEED) -> pd.DataFrame:
+    """Point estimates and bootstrap intervals for every endpoint x patient set x target."""
+    gradable = per["gradable"].astype(bool).to_numpy()
+    truths = {"1 referable DR": per["dr"].to_numpy(dtype=float),
+              "2 IDx-DR definition (DR or edema)": per["idx"].to_numpy(dtype=float)}
+    cells = [(ep, name, t) for ep in truths for name, _ in subsets for t in targets]
+    masks = dict(subsets)
+
+    def score(F_by_t, w):
+        out = {}
+        for ep, name, t in cells:
+            y = truths[ep]
+            ok = gradable & np.isfinite(y) & masks[name]
+            se, sp = rates(y[ok], F_by_t[t][:, ok], w[ok])
+            out[(ep, name, t)] = (se, sp)
+        return out
+
+    F0 = {t: cv.flags(t)[0] for t in targets}
+    point = score(F0, np.ones(len(per)))
+    boots = {c: [] for c in cells}
+    rng = np.random.default_rng(seed)
+    nval = {k: len(cv.val[(k, cv.seeds[0])][0]) for k in cv.fold_pos}
+    for _ in range(n_boot):
+        w = np.zeros(len(per))
+        for pos in cv.fold_pos.values():
+            w += np.bincount(rng.choice(pos, size=len(pos), replace=True), minlength=len(per))
+        vidx = {k: rng.integers(0, n, size=n) for k, n in nval.items()}
+        Fb = {t: cv.flags(t, vidx)[0] for t in targets}
+        for c, (se, sp) in score(Fb, w).items():
+            boots[c].append((se.mean(), sp.mean()))
+    rows = []
+    for c in cells:
+        ep, name, t = c
+        se, sp = point[c]
+        y = truths[ep]
+        ok = gradable & np.isfinite(y) & masks[name]
+        r = {"endpoint": ep, "patients_set": name, "val_target": t, "patients": int(ok.sum()),
+             "positives": int(np.nansum(y[ok])), "sensitivity": float(se.mean()), "specificity": float(sp.mean()),
+             "seeds_meeting_both": int(((se >= TARGET_SENS) & (sp >= TARGET_SPEC)).sum()),
+             **{f"sens_seed{s}": v for s, v in zip(cv.seeds, se)}, **{f"spec_seed{s}": v for s, v in zip(cv.seeds, sp)}}
+        if n_boot:
+            b = np.array(boots[c])
+            (slo, plo), (shi, phi) = np.percentile(b, 2.5, axis=0), np.percentile(b, 97.5, axis=0)
+            r.update({"sens_lo": slo, "sens_hi": shi, "spec_lo": plo, "spec_hi": phi})
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def verdict_lines(table: pd.DataFrame) -> List[str]:
+    lines = []
+    for ep in table["endpoint"].unique():
+        r = table[(table["endpoint"] == ep) & (table["patients_set"] == "all patients")
+                  & (table["val_target"] == PRIMARY_TARGET)].iloc[0]
+        ok = r["sensitivity"] >= TARGET_SENS and r["specificity"] >= TARGET_SPEC
+        ci = lambda a, b: f" (95 % interval {r[a]:.3f}-{r[b]:.3f})" if a in r and pd.notna(r.get(a)) else ""
+        lines.append(f"ENDPOINT {ep}: sensitivity {r['sensitivity']:.3f}{ci('sens_lo', 'sens_hi')}, specificity "
+                     f"{r['specificity']:.3f}{ci('spec_lo', 'spec_hi')}, {r['positives']} of {r['patients']} referable, "
+                     f"{r['seeds_meeting_both']}/{len([c for c in r.index if c.startswith('sens_seed')])} seeds meeting "
+                     f"both -> {'PASS' if ok else 'FAIL'} (needs mean sensitivity >= {TARGET_SENS} and mean "
+                     f"specificity >= {TARGET_SPEC}; the interval is reported, not judged)")
+    return lines
+
+
+def per_fold(cv: CV, per: pd.DataFrame) -> pd.DataFrame:
+    F, cuts = cv.flags(PRIMARY_TARGET)
+    y = per["dr"].to_numpy(dtype=float)
+    ok = per["gradable"].astype(bool).to_numpy() & np.isfinite(y)
+    out = []
+    for k, pos in cv.fold_pos.items():
+        m = np.zeros(len(per), bool)
+        m[pos] = True
+        m &= ok
+        se, sp = rates(y[m], F[:, m], np.ones(int(m.sum())))
+        vs = []
+        for s in cv.seeds:
+            yv, v = cv.val[(k, s)]
+            vs.append(float((v[yv == 1] >= cuts[(k, s)]).mean()))
+        out.append({"fold": k, "patients": int(m.sum()), "referable": int(y[m].sum()), "sensitivity": se.mean(),
+                    "specificity": sp.mean(), "cutoff": np.mean([cuts[(k, s)] for s in cv.seeds]),
+                    "val_sensitivity": float(np.mean(vs))})
+    return pd.DataFrame(out)
 
 
 def edema_auroc(pred: pd.DataFrame, per: pd.DataFrame, seeds: Sequence[int]) -> Optional[float]:
@@ -177,44 +264,13 @@ def test_patients(path: Optional[str]) -> Optional[set]:
     return set(d.loc[d["split"] == "test", "patient"])
 
 
-def verdict(per: pd.DataFrame, runs: pd.DataFrame, seeds: Sequence[int], n_boot: int,
-            dev: Optional[set] = None, lockbox: Optional[set] = None, seed: int = BOOT_SEED
-            ) -> Tuple[pd.DataFrame, List[str]]:
-    rng = np.random.default_rng(seed)
-    subsets = [("all patients", pd.Series(True, index=per.index))]
+def subsets_for(per: pd.DataFrame, dev: Optional[set] = None, lockbox: Optional[set] = None):
+    out = [("all patients", np.ones(len(per), bool))]
     if dev is not None:
-        subsets.append(("without the development patients", ~per.index.isin(dev)))
+        out.append(("without the development patients", ~per.index.isin(dev)))
     if lockbox is not None:
-        subsets.append(("lockbox test patients only", pd.Series(per.index.isin(lockbox), index=per.index)))
-    rows, lines = [], []
-    for ep, truth in (("1 referable DR", "dr"), ("2 IDx-DR definition (DR or edema)", "idx")):
-        for name, mask in subsets:
-            r = endpoint(per, truth, pd.Series(mask, index=per.index), seeds, n_boot, rng)
-            rows.append({"endpoint": ep, "patients_set": name, **{k: v for k, v in r.items() if not k.startswith("seed_")},
-                         **{f"sens_seed{s}": v for s, v in zip(seeds, r["seed_sens"])},
-                         **{f"spec_seed{s}": v for s, v in zip(seeds, r["seed_spec"])}})
-            if name == "all patients":
-                ok = r.get("sens_lo", -1) >= TARGET_SENS and r.get("spec_lo", -1) >= TARGET_SPEC
-                lines.append(f"ENDPOINT {ep}: sensitivity {r['sensitivity']:.3f} "
-                             f"({r.get('sens_lo', float('nan')):.3f}-{r.get('sens_hi', float('nan')):.3f}), "
-                             f"specificity {r['specificity']:.3f} ({r.get('spec_lo', float('nan')):.3f}-"
-                             f"{r.get('spec_hi', float('nan')):.3f}), {r['positives']} of {r['patients']} referable -> "
-                             f"{'PASS WITH CONFIDENCE' if ok else 'NOT SHOWN'} (needs lower bounds >= "
-                             f"{TARGET_SENS} and >= {TARGET_SPEC})")
-    return pd.DataFrame(rows), lines
-
-
-def per_fold(per: pd.DataFrame, runs: pd.DataFrame, seeds: Sequence[int]) -> pd.DataFrame:
-    out = []
-    for k, d in per.groupby("fold"):
-        ok = d["gradable"].astype(bool) & d["dr"].notna()
-        y = d.loc[ok, "dr"].to_numpy(dtype=float)
-        F = np.vstack([d.loc[ok, f"flag_{s}"].to_numpy(dtype=float) for s in seeds])
-        se, sp = rates(y, F, np.ones(len(y)))
-        r = runs[runs["fold"] == k]
-        out.append({"fold": k, "patients": int(ok.sum()), "referable": int(y.sum()), "sensitivity": se.mean(),
-                    "specificity": sp.mean(), "cutoff": r["cutoff"].mean(), "val_sensitivity": r["val_sensitivity"].mean()})
-    return pd.DataFrame(out)
+        out.append(("lockbox test patients only", per.index.isin(lockbox)))
+    return out
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -238,23 +294,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         labels, _ = load_table(a.root, a.dataset)
     labels = labels.assign(patient=labels["patient"].astype(str))
     pred = pd.read_csv(a.predictions, dtype={"patient": str, "file": str})
-    folds = read_folds(a.fold_dir)
-    per, runs = referrals(pred, folds)
-    per = add_idx_truth(per, patient_truth(labels, "edema"))
-    table, lines = verdict(per, runs, SEEDS, a.n_boot, test_patients(a.dev_split_file), test_patients(a.lockbox_split_file))
-    pf = per_fold(per, runs, SEEDS)
-    ea = edema_auroc(pred, per, SEEDS) if a.edema_from_runs else None
+    cv = CV(pred, read_folds(a.fold_dir))
+    per = add_idx_truth(cv.per, patient_truth(labels, "edema"))
+    subsets = subsets_for(per, test_patients(a.dev_split_file), test_patients(a.lockbox_split_file))
+    table = evaluate(cv, per, subsets, (PRIMARY_TARGET,) + REPORTED_TARGETS, a.n_boot)
+    lines = verdict_lines(table)
+    pf = per_fold(cv, per)
+    ea = edema_auroc(pred, per, cv.seeds) if a.edema_from_runs else None
     fmt = lambda v: f"{v:.3f}"
-    head = (f"CROSS-VALIDATION VERDICT (REPORT §10.19): arm {pred['arm'].iloc[0]}, {len(folds)} folds x seeds "
-            f"{list(SEEDS)}, rule patient_eye_mean at validation sensitivity {VAL_TARGET}; mean over seeds of "
-            f"fold-pooled rates; 95 % patient-bootstrap interval ({a.n_boot} resamples within folds; models and "
-            f"cutoffs fixed); {len(per)} patients, {int((~per['gradable'].astype(bool)).sum())} retakes")
-    show = table[["endpoint", "patients_set", "patients", "positives", "sensitivity", "sens_lo", "sens_hi",
-                  "specificity", "spec_lo", "spec_hi", "seeds_meeting_both"]]
+    head = (f"CROSS-VALIDATION VERDICT (REPORT §10.19, amended 9 December): arm {cv.arm}, {len(cv.fold_pos)} folds x "
+            f"seeds {cv.seeds}, rule patient_eye_mean; mean over seeds of fold-pooled rates; 95 % interval from "
+            f"{a.n_boot} bootstrap resamples of test and validation patients within folds, cutoffs re-placed; "
+            f"{len(per)} patients, {int((~per['gradable'].astype(bool)).sum())} retakes")
+    cols = ["endpoint", "patients_set", "val_target", "patients", "positives", "sensitivity", "sens_lo", "sens_hi",
+            "specificity", "spec_lo", "spec_hi", "seeds_meeting_both"]
+    show = table[[c for c in cols if c in table.columns]]
     seed_cols = [c for c in table.columns if c.startswith(("sens_seed", "spec_seed"))]
+    prim = table[(table["patients_set"] == "all patients") & (table["val_target"] == PRIMARY_TARGET)]
     txt = "\n".join([head, "", *lines, "", show.to_string(index=False, float_format=fmt), "",
-                     "per seed (all patients):", table[table["patients_set"] == "all patients"][["endpoint"] + seed_cols]
-                     .to_string(index=False, float_format=fmt), "", "per fold (referable DR, mean over seeds):",
+                     f"per seed (all patients, validation target {PRIMARY_TARGET}):",
+                     prim[["endpoint"] + seed_cols].to_string(index=False, float_format=fmt), "",
+                     "per fold (referable DR, validation target 0.85, mean over seeds):",
                      pf.to_string(index=False, float_format=fmt), "",
                      f"edema head, per-patient eye-mean AUROC (mean over seeds): "
                      f"{'not computed' if ea is None else f'{ea:.3f}'}"])

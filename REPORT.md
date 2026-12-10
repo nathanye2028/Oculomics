@@ -2590,7 +2590,7 @@ one run per seed, idempotent, lockbox required. `tests/test_deployment_stream.py
 - the power check (the degraded model reaches the requested AUROC gap, a larger audit rejects a
   worse model more often, the validation rows only).
 
-### 10.19 Pre-registration: the frozen recipe on every mBRSET patient (written 4 December 2026, before any of it is built or run)
+### 10.19 Pre-registration: the frozen recipe on every mBRSET patient (written 4 December 2026, amended 9 December; nothing run yet)
 
 **Why.** The lockbox (§10.16) passed on 55 referable patients: the five-seed means cleared both
 targets, but each seed's 95 % interval for sensitivity reached down to 0.77-0.83, the draw was
@@ -2671,3 +2671,27 @@ gave specificity 0.822 (old test split) and 0.826 (lockbox, five-seed means), so
 specificity bound would fail instead. No amendment is made yet; the folds and the scorer are built
 and tested (`make_cv_splits.py`, `cv_verdict.py`, `tests/test_cv_splits.py`, `tests/test_cv_verdict.py`),
 and nothing is run until the bar is settled.
+
+**Amendment (9 December 2026, before any fold was built on the box or any model trained).** It
+replaces the bar above; everything else in this section stands (folds, recipe, rule, endpoints
+1 and 2, the reported items, one look).
+
+- *Pass*, for each endpoint on its own: the mean over the five seeds of the fold-pooled
+  sensitivity is at least 0.85 and of the specificity at least 0.825. These are point estimates,
+  as on the lockbox, but over every patient once (about 299 referable for endpoint 1, 308 for
+  endpoint 2) instead of 55.
+- *The 95 % interval is reported, not judged*, and now counts where the cutoffs land: each
+  bootstrap resample (2,000) redraws every fold's test patients and every fold's validation
+  patients, and re-places each run's cutoff on its resampled validation patients. One resample of
+  a fold serves all five seeds.
+- *Also reported, not judged:* the same rule placed at validation sensitivity 0.875 and 0.90, so
+  the table shows what a higher target would cost in specificity.
+- What this claims, if it passes: on every mBRSET patient, scored by models that never saw them,
+  the frozen rule meets both targets on average. It does not claim 95 % confidence that
+  sensitivity exceeds 0.85; the rule aims at 0.85, so no test of this rule could show that.
+
+Code: `cv_verdict.py` (sha256 5e66728d10cefaad...; the bar, the interval with re-placed cutoffs and the
+operating table) and `make_cv_splits.py` (0e1cc3532d2c15af...), with `tests/test_cv_verdict.py` (5) and
+`tests/test_cv_splits.py` (4). A further dated addendum, before any training, records both files'
+final hashes and the five fold files' fingerprints as built on the lab box from its own label
+table and checked against the Mac.
