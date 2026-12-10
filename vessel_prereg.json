@@ -13,8 +13,8 @@
     "Column names follow AutoMorph's csv_merge.py: zone B and zone C measurements carry the suffixes",
     "_zone_b / _zone_c; whole-image metrics (Fractal_dimension) are unsuffixed."
   ],
-  "status": "draft",
-  "dated": "2026-12-01",
+  "status": "final",
+  "dated": "2026-12-09",
   "author": "Nathan Ye",
   "amendments": [],
   "already_seen": [
