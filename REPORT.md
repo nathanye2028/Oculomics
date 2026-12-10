@@ -838,3 +838,165 @@ python export_retinareach.py --checkpoint ck_retinareach/seed0.pt --weights int8
     --fused-profile handheld --verify-images <captures> --benchmark \
     --swift-cli app/RetinaReachKit/.build/release/retinareach-cli
 ```
+
+## 11. Reach 2, recommendation 1: a retinal foundation model against the CNN (28 November; branch `disease/systemic-oculomics`)
+
+The systemic targets failed the gate in §10.6, and the per-target CNNs did no
+better. That leaves two explanations. Either the phone-sized CNN is too small,
+or it sees too few positive patients to learn the signal. Or the signal these
+labels carry is simply small. Recommendation 1 separates the two by scoring a
+frozen retinal foundation model with a 33-number classifier on exactly the
+CNN's folds. If it passes where the CNN fails, it is distilled into the phone
+student (`train_mbrset.py --teacher`). If it ties, the limit is the label and
+the data, not the network. The pass rule was fixed before the run
+(`compare_probe_cnn.py`, CHANGELOG 2026-11-19).
+
+**Setup.**
+
+* **Encoder.** RETFound-DINOv2 (`YukunZhou/RETFound_dinov2_meh`), ViT-L/14 at
+  224 px, giving a 1,024-number embedding per image. Weights sha256
+  `a3feeaf6…7124`. It is frozen and uses the CNN runs' own evaluation
+  preprocessing.
+* **Classifier.** StandardScaler → PCA(32) → balanced L2 logistic regression.
+  The scaler and PCA are fit on the training patients and C is picked on the
+  validation patients. The model is then refit on the training patients only.
+* **Folds.** `dataset.fold_split`: 5 folds, fold seed 42, patient-grouped and
+  label-stratified. Validation is 10 % of all patients.
+  `compare_probe_cnn.py` refuses a task unless both arms put every image in
+  the same fold and cover the same rows, so the two arms are scored on
+  identical patients.
+* **CNN arm.** The 25 November five-fold runs, control arm, seed 0:
+  `exp_systemic_folds` for mBRSET and `exp_cm_folds` for BRSET Canon.
+* **Comparator.** A logistic regression on age + sex (mBRSET) or age + sex +
+  diabetes (BRSET, Canon camera). It is fit on the validation rows, as is the
+  comparator + photo model, and both are scored on the test rows.
+  * *Adds* = AUROC(comparator + photo) − AUROC(comparator), pooled out of
+    fold, with a patient-bootstrap 95 % CI.
+  * *Matched pairs* = how often the photo ranks the patient with the
+    condition above a patient of the same sex who is within 2 years of age.
+    On BRSET the pair also shares diabetes status. 50 % means the photo adds
+    nothing beyond what the pair shares.
+* **Pass rule.** The *adds* CI is above 0 **and** the matched-pair CI is above
+  50 %.
+* **Run.** One Slurm job on one A100 took 38 minutes. It embedded 16,265 BRSET
+  and 5,164 mBRSET images, fit the probes and ran the comparison.
+
+**No task passes on either arm, so nothing is distilled.**
+
+| Task (positive / all patients) | Comparator AUROC | Probe adds | CNN adds | Matched pairs, probe | Matched pairs, CNN | Probe − CNN, photo alone | Probe − CNN, combined |
+|---|---|---|---|---|---|---|---|
+| **Canon hypertension** (1,725 / 4,117) | 0.741 | +0.003 [−0.000, +0.006] | +0.003 [−0.000, +0.007] | **54.5 % [52.4, 56.7]** | **55.7 % [53.6, 58.0]** | −0.003 [−0.012, +0.007] | −0.001 [−0.003, +0.002] |
+| Canon heart disease (110 / 4,117) | 0.680 | −0.013 [−0.029, +0.002] | +0.003 [−0.013, +0.020] | 45.0 % [39.0, 51.3] | 47.2 % [41.4, 53.3] | +0.068 [+0.009, +0.125] | −0.017 [−0.037, +0.004] |
+| Canon cardiovascular event (132 / 4,117) | 0.631 | −0.011 [−0.023, +0.001] | −0.001 [−0.020, +0.018] | 46.2 % [40.0, 52.5] | 46.4 % [40.5, 52.4] | +0.073 [+0.020, +0.125] | −0.010 [−0.029, +0.008] |
+| Canon dyslipidemia (115 / 4,117) | 0.607 | −0.014 [−0.033, +0.005] | +0.016 [−0.008, +0.041] | 50.9 % [44.2, 57.3] | 51.9 % [45.2, 58.0] | +0.008 [−0.052, +0.067] | −0.031 [−0.056, −0.007] |
+| Phone hypertension (914 / 1,280) | 0.527 | +0.022 [+0.011, +0.033] | +0.017 [+0.001, +0.033] | 51.7 % [47.3, 55.8] | 48.9 % [44.8, 53.2] | +0.040 [+0.011, +0.071] | +0.005 [−0.010, +0.019] |
+| Phone nephropathy (46 / 1,271) | 0.427 | +0.010 [−0.020, +0.041] | +0.055 [+0.003, +0.103] | 59.2 % [50.6, 66.9] | 45.0 % [34.8, 55.4] | +0.102 [+0.029, +0.173] | −0.045 [−0.089, −0.002] |
+| Phone myocardial infarction (98 / 1,270) | 0.536 | +0.010 [+0.001, +0.020] | −0.007 [−0.028, +0.014] | 56.3 % [49.8, 62.8] | 47.1 % [40.2, 53.6] | +0.050 [−0.010, +0.112] | +0.017 [−0.004, +0.038] |
+| Phone neuropathy (55 / 1,272) | 0.507 | −0.003 [−0.034, +0.026] | −0.002 [−0.029, +0.025] | 54.4 % [44.5, 64.2] | 44.1 % [34.5, 53.6] | +0.089 [+0.027, +0.149] | −0.001 [−0.034, +0.034] |
+
+All numbers are pooled out of fold, seed 0, with 95 % CIs. "Canon" is BRSET's
+Canon CR camera (covariates age + sex + diabetes). "Phone" is mBRSET
+(covariates age + sex, every patient diabetic). The last two columns are paired
+differences on the identical rows.
+
+**Canon hypertension, the one well-powered task, answers recommendation 1.**
+
+* The photo carries a small, real hypertension signal beyond age, sex and
+  diabetes. Within matched pairs, both arms pick the hypertensive patient about
+  55 % of the time, with CIs above 50 %.
+* That signal moves AUROC by at most +0.007 (the upper CI) over a comparator of
+  0.741. The photo alone scores 0.705.
+* The foundation model ties the CNN on the photo alone, −0.003 [−0.012, +0.007],
+  and on the combined score, −0.001 [−0.003, +0.002].
+* The ceiling is therefore set by the label (self-reported or chart
+  comorbidity) and by the data. A larger network, or one trained on far more
+  retinal images, does not raise it.
+
+The signal is not just visible lesions. It holds in eyes without them (probe
+arm):
+
+| Canon hypertension, subset | Positive patients | Comparator AUROC | Probe adds | Matched pairs |
+|---|---|---|---|---|
+| all patients | 1,725 | 0.741 | +0.003 [−0.000, +0.006] | 54.5 % [52.4, 56.7] |
+| normal-looking (worst eye DR 0, no edema, no hypertensive retinopathy, occlusion or haemorrhage) | 1,418 | 0.755 | +0.002 [−0.002, +0.005] | 54.1 % [51.6, 56.6] |
+| normal-looking, non-diabetic | 954 | 0.732 | +0.003 [−0.002, +0.007] | 54.2 % [51.5, 56.8] |
+| non-diabetic, worst eye DR 0 | 1,053 | 0.734 | +0.004 [−0.001, +0.008] | 54.8 % [52.1, 57.5] |
+| every BRSET eye finding clear | 565 | 0.795 | +0.005 [+0.0001, +0.009] | 56.0 % [52.1, 59.8] |
+
+The last row meets both bars. It is one of five subsets, none of which was named
+as the test in advance, and its lower bound is +0.0001. It is exploratory: a
+hypothesis for a pre-registered rerun, not a finding.
+
+**The rarer tasks.**
+
+* **Photo alone, the foundation model reads more.** Its photo-alone AUROC beats
+  the CNN's on five of the eight tasks, by +0.04 to +0.10 with CIs above 0. A
+  CNN trained on about 30 to 90 positive patients per fold cannot learn what a
+  frozen embedding already holds. That is the case recommendation 1 was built
+  for.
+* **Most of what it reads is age, sex and diabetes.** No rare task passes once
+  the covariates are in, and on every one the probe adds at most +0.010. Two
+  clear one bar each:
+  * Myocardial infarction adds +0.010 [+0.001, +0.020], but its matched pairs
+    are 56.3 % [49.8, 62.8].
+  * Nephropathy's matched pairs are 59.2 % [50.6, 66.9], but it adds +0.010
+    [−0.020, +0.041].
+
+  These rest on 98 and 46 patients and on an unreliable comparator (below), so
+  they are leads for measured labels, not findings. On Canon heart disease
+  and cardiovascular events the matched pairs sit below 50 %.
+* **The small negative *adds* are noise in the comparator fit, not the photo
+  hurting.** These are −0.011 to −0.014 on Canon heart disease, cardiovascular
+  events and dyslipidemia, and the probe's combined score falls below the
+  CNN's on dyslipidemia and nephropathy. In each case the comparator + photo
+  model is fit on the validation rows, which hold about 11 to 13 positive
+  patients per fold on BRSET and 5 to 10 on mBRSET.
+* **The comparator itself is unreliable on the phone's rare tasks.**
+  Nephropathy's age + sex model scores 0.427, below chance. The CNN's
+  nephropathy gain (+0.055 [+0.003, +0.103]) is a gain over that comparator,
+  with matched pairs at 45 %, so it is not evidence of a signal. Nephropathy,
+  myocardial infarction and neuropathy are underpowered here, and are reported
+  only as CIs.
+* **Phone hypertension does not support a claim.** Both arms add to age + sex
+  (+0.022 and +0.017, CIs above 0), but the comparator is weak (0.527, about 128
+  validation patients per fold). Once patients are matched on sex and on age
+  within 2 years, the photo is at chance (probe 51.7 % [47.3, 55.8]). The most
+  likely source of the gain is age information that the linear age term
+  misses, or noise in a weak comparator. It is not evidence about blood
+  pressure.
+
+**What is claimable.** The best-powered systemic task supports one sentence:
+on 4,117 Canon patients, a frozen retinal foundation model does no better
+than the phone-sized CNN at hypertension beyond age, sex and diabetes, and both
+find only a small signal beyond those, about 55 % in matched pairs. The
+limit is the label, not the network. Recommendation 1's distillation step is
+not taken.
+
+**Limits.**
+
+* One seed per arm, one partition, and one BRSET camera.
+* The labels are self-reported or chart comorbidities.
+* Matched pairs control only the covariates named. Medication, blood pressure
+  and duration of diabetes are not in the tables.
+
+**Next.** Two Reach 2 tests remain:
+
+* **The pre-registered vessel test.** `vessel_prereg.json`: CRAE (Knudtson,
+  zone B) lower with hypertension, with hypothyroidism as the negative
+  control.
+* **The cross-fitted retinal age gap.**
+
+Both wait on `vessel_prereg.json` being final and committed, and on the
+cross-fitted clock (`disease/retinal-age`) reaching the cluster. Measured blood
+pressure (AI-READI) would replace the self-reported label, the part this
+result points at.
+
+```bash
+# on the cluster login node, from the systemic worktree (RUNBOOK §7.S); needs the
+# RETFound weights cached and the five-fold CNN runs finished
+bash slurm/reach2.sh probe
+# or directly on a GPU machine (RUNBOOK §7)
+PY=<venv python> GPU=0 B=<BRSET root> M=<mBRSET root> bash run_probe_systemic.sh
+# outputs: exp_probe/mbrset/summary.md, exp_probe/brset_canon/summary.md;
+# the probe-vs-CNN comparison is step 5 of the job log
+```
