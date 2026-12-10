@@ -2695,3 +2695,44 @@ operating table) and `make_cv_splits.py` (0e1cc3532d2c15af...), with `tests/test
 `tests/test_cv_splits.py` (4). A further dated addendum, before any training, records both files'
 final hashes and the five fold files' fingerprints as built on the lab box from its own label
 table and checked against the Mac.
+
+**Addendum: fingerprints (9 December 2026, before any training).** The folds were built on the lab
+box from its own label table (`make_cv_splits.py --root <mBRSET> --out-dir ~/oc_cutoff/cv`, off
+git like the lockbox file). They were rebuilt on the Mac from the public label table, and all
+fingerprints match. Every one of the 1,291 patients is a test patient once (299 referable, 156
+with edema). Each fold has 130 validation patients (30 referable) and 902-903 training patients.
+
+| fold | test patients (referable / edema) | sorted test patient ids, SHA-256 | fold CSV, SHA-256 |
+|---|---|---|---|
+| 0 | 259 (60 / 31) | `a505a36bc72e4506340e839444bfed6abab9eeb7326afb56b6a349cd18f40832` | `97a39c2c004fa055e340cb9513ce7b9052393059f911cb4c1ab088a8dd03a4ec` |
+| 1 | 258 (60 / 31) | `f2e80817e6265ef3463e3e7a6eae9e36a696183f229cab72058362ffbad70fde` | `3c7eb88331cab9f622dad55923c3fcac19b6e82f4bd1a72e936f9c31ea4c72df` |
+| 2 | 258 (59 / 31) | `89fcab10f7a6534841b9b55cc8cd3f3186d734870f124792e9cde0074e31ba1a` | `b3b20c83f4c52aa403a28dcc3eccfb13fbc7113c716ee9c31e5e39a36c3c5c3e` |
+| 3 | 258 (60 / 32) | `9c52f89eaad6302f28a40728b7c6f72d779620be09f6abf459ec6732074f77d4` | `e00e94e106517b2388b614b1f4a414706572b9306e58f9f48af008b08b727ed1` |
+| 4 | 258 (60 / 31) | `4848cf9adc4f18ae2274ce69c9f640a62ba6aec87d1400ad456792b68a7bdab2` | `23cf8bbac1df30faf4e1a5f9c3c0a8f6833b2f675c5e5177a872de7f3164e2a2` |
+
+Combined SHA-256 of the five fold CSVs: `9319ebb0bec3555441749fae682a112f30de13ae896428430ff31047cdf71023`.
+
+Code, full SHA-256:
+
+- `cv_verdict.py`: `5e66728d10cefaadb2524e58b0229c54cfb2b47d568d73e130b706be969bcd8a`
+- `make_cv_splits.py`: `0e1cc3532d2c15af1ba65dc21dea7b5439454740475d7f9e8db271dc2be3dcca`
+- The trainer is the lockbox's, unchanged: `train_phone_ceiling.py`,
+  `2c76337bd110afc1463f6512f37275f8286e79f8261daf85017f2763846633e6`, the same file
+  `lockbox.sbatch` checked.
+- `patient_cutoff.py` (re-scoring): `ac84a6d75dbb78ed781082393b982e4f5a78ae9ce6f7efc5d530a84659633d83`.
+- Every module the trainer imports is the code the lockbox ran. The box checkout moved from
+  `1a3765b` to `f51afb4`. Between them the trainer's imports differ only in `patient_cutoff.py`
+  and the trainer itself, both byte-identical to the copies the lockbox loaded first. The other
+  changes are new scripts, and `phone_sim.py`, which arm `mixed` does not import.
+
+The job scripts are on the box, off git, as the lockbox's were:
+
+- `~/oc_dev/cv.sbatch` (`fc2368f8ab2e75779839fc8602804b3736ab9ade5bffc6377b3ed90c69c32b07`):
+  array 0-24, with fold = i / 5 and seed = i mod 5. It uses `lockbox.sbatch`'s flags with only
+  the fold's `--split-file` changed. It checks the fold file's and the trainer's SHA-256 before
+  training, and skips any run that already has `referral.csv`. Output goes to
+  `exp_cv_mixed/fold<k>/seed<s>/`.
+- `~/oc_dev/cv_score.sbatch` (`5425d70668570cffce385e96919f4eb24391d69b51819a227e281cb76aa98978`):
+  it starts only after all 25 runs succeed. It runs `patient_cutoff.py` once per fold, checked
+  against each run's `referral.csv`, pools the five folds' photo predictions into
+  `exp_cv/predictions.csv`, and then runs `cv_verdict.py` once, writing `exp_cv/cv_verdict.txt`.

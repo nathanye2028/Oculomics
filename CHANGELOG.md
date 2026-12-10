@@ -48,6 +48,7 @@ Nothing run. REPORT.md §10.19, amendment of 9 December.
 
 - Pass, per endpoint: five-seed mean of fold-pooled sensitivity >= 0.85 and specificity >= 0.825, over every mBRSET patient (about 299 / 308 referable). The 95 % interval is reported, not judged; its bootstrap now resamples validation patients too and re-places each run's cutoff, so it counts where the cutoffs land. The rule at validation sensitivity 0.875 and 0.90 is reported as an operating table.
 - `cv_verdict.py` rewritten for this (class `CV`, `evaluate`, `verdict_lines`); `tests/test_cv_verdict.py` (5) rewritten, `tests/test_cv_splits.py` (4) unchanged.
+- Fingerprint addendum, before any training. The five fold files were built on the box and rebuilt on the Mac from the public label table, and all fingerprints match. The addendum records the full SHA-256 of the code and of the two job scripts (`~/oc_dev/cv.sbatch`, `~/oc_dev/cv_score.sbatch`). The trainer is byte-identical to the lockbox's, and so is every module it imports.
 
 ## [Unreleased] — 2026-12-04 Pre-registered: the frozen recipe on every mBRSET patient (5-fold cross-validation)  (branch `retinareach`)
 
