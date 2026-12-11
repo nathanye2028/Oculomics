@@ -220,8 +220,8 @@ cutoff re-placed on augmented validation scores; `overnight/tta.sbatch`, job 521
 | | AUROC | oracle specificity | shipped cutoff, sensitivity / specificity |
 |---|---|---|---|
 | phone | 0.947 to 0.951 (20/25 higher) | 0.918 to 0.917 (11/25) | 0.854 / 0.900 to 0.854 / 0.906 |
-| Nikon | 0.979 to 0.979 (18/25) | 0.990 to 0.992 (20/25) | 0.955 / 0.862 to 0.958 / 0.861 |
-| DDR | 0.938 to 0.941 (25/25) | 0.894 to 0.902 (25/25) | 0.707 / 0.968 to 0.712 / 0.968 |
+| Nikon | 0.978 to 0.979 (18/25) | 0.990 to 0.992 (20/25) | 0.955 / 0.862 to 0.958 / 0.861 |
+| DDR | 0.938 to 0.941 (25/25) | 0.894 to 0.902 (25/25) | 0.707 / 0.967 to 0.712 / 0.967 |
 | APTOS | 0.963 to 0.963 (25/25) | 0.924 to 0.926 (18/25) | 0.988 / 0.836 to 0.989 / 0.836 |
 
 Augmentation gave the most consistent gains of the three (DDR's ranking improved in all 25 runs) for four

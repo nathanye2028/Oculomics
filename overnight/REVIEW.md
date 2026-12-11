@@ -84,3 +84,27 @@ New weaknesses:
 5. **No figure.** A single chart of shipped-cutoff sensitivity against oracle specificity per camera
    would carry §3 at a glance. Deferred: tables carry the numbers; noted as optional.
 6. **Still open:** the mixed + Nikon training result (evaluation job 5214227 chained on the training array).
+
+## Review of drafts v4-v7 (about 05:15 UTC)
+
+Fixed since review 3: §4.4 filled with both protocol versions (v2 marked as written second); the phone's
+protocol rows reported as inconclusive (too small a simulated site) instead of explained by a selection
+effect; glossary added; the camera-type argument rewritten ("all three are non-phone cameras, two
+over-refer, one under-refers") without the unverified "both tabletop"; DDR's PDR misses looked at
+(thumbnails); figure added; prevalence-error table added; DDR primary citation added; the training and
+augmentation results added as §3.6, and the summary and recommendation 3 rewritten around them.
+
+Numbers in v7's new tables re-checked against `compare.txt` (both arms); two rounding inconsistencies with
+§3.2 fixed (Nikon AUROC 0.978, DDR specificity 0.967).
+
+Remaining weaknesses, for the final edit:
+
+1. **Length.** About 32 KB. The reader needs the summary, §3.2-3.3, §4.4 and §6; §2 and §4.1-4.3 are
+   supporting. Fix: keep everything (the author asked for over-revision rather than loss), but make the
+   summary self-sufficient and add a one-line reading guide under it.
+2. **The 20 %-overstatement rule (§4.2) was chosen after seeing its table.** It is labelled as such; keep
+   the label.
+3. **Two [VERIFY] remain** (DDR's camera/hospital counts; DDR's PDR misses at full resolution). Both are
+   marked; neither changes a conclusion.
+4. **The vessel study (Goal 2) is still running** and is outside this report's scope; mention it only in
+   the morning summary.
