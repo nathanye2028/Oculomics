@@ -114,3 +114,23 @@ def test_rate_cutoff_matches_label_free_rate_at_the_same_prevalence():
     assert c == pytest.approx(label_free_threshold(s, ref, "rate")[0])
     r = ca.run_metrics(*_synthetic(130, 0.23, 3.0, rng), *_synthetic(800, 0.3, 3.0, rng))
     assert 0 <= r["sens_rate_known_prev"] <= 1
+
+
+def test_grading_budget_rate_and_weibull_on_a_clean_site():
+    rng = np.random.default_rng(7)
+    y = np.array([0] * 1800 + [1] * 200)
+    s = np.r_[rng.normal(0, 1, 1800), rng.normal(3, 1, 200)]
+    rows = {r["method"]: r for r in ca.grading_budget(y, s, 400, shipped=2.5, source_spec=0.95,
+                                                      draws=100, rng=rng)}
+    assert set(rows) == {"weibull", "rate"}
+    assert rows["weibull"]["sens"] == pytest.approx(0.85, abs=0.05)
+    assert 0.8 < rows["rate"]["sens"] <= 1.0 and rows["rate"]["spec"] > 0.85
+    assert ca.grading_budget(y[:40], s[:40], 50, 0.0, 0.9, 5, rng) == []
+
+
+def test_grading_budget_falls_back_to_the_shipped_cutoff_without_referable_patients():
+    rng = np.random.default_rng(8)
+    y = np.array([0] * 990 + [1] * 10)
+    s = rng.random(1000)
+    w = [r for r in ca.grading_budget(y, s, 50, 0.5, 0.9, 50, rng) if r["method"] == "weibull"][0]
+    assert w["fell_back"] > 0.5

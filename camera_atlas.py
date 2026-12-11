@@ -422,6 +422,42 @@ def local_recalibration(y: np.ndarray, s: np.ndarray, n_pos: int, target: float,
             "p_both": float(np.mean(both))}
 
 
+BUDGETS = (50, 100, 200, 400)
+
+
+def grading_budget(y: np.ndarray, s: np.ndarray, n: int, shipped: float, source_spec: float,
+                   draws: int, rng: np.random.Generator, target: float = 0.85) -> List[dict]:
+    """A new site grades ``n`` patients drawn at random from its own stream, then sets its
+    cutoff one of two ways, judged on its other patients:
+      weibull  the rule's own placement on the referable patients in the sample (the
+               shipped cutoff if the sample holds fewer than 3);
+      rate     flag the top fraction prev * target + (1 - prev) * (1 - source_spec) of all
+               its scores, prev = the sample's referable rate.
+    Mean over ``draws``."""
+    from cv_verdict import weibull_cutoff
+    if len(y) < n + 30:
+        return []
+    out = {m: ([], [], []) for m in ("weibull", "rate")}
+    fell_back = 0
+    for _ in range(draws):
+        pick = rng.choice(len(y), n, replace=False)
+        rest = np.ones(len(y), bool)
+        rest[pick] = False
+        yp, sp_ = y[pick], s[pick]
+        if (yp == 1).sum() >= 3:
+            cw = weibull_cutoff(sp_[yp == 1], target)
+        else:
+            cw, fell_back = shipped, fell_back + 1
+        cr = rate_cutoff(s, float(yp.mean()), target, source_spec)
+        for m, c in (("weibull", cw), ("rate", cr)):
+            a, b = sens_spec(y[rest], s[rest], c)
+            out[m][0].append(a); out[m][1].append(b); out[m][2].append(a >= 0.85 and b >= 0.825)
+    return [{"method": m, "budget": n, "draws": draws, "sens": float(np.mean(v[0])),
+             "sens_sd": float(np.std(v[0])), "spec": float(np.mean(v[1])), "spec_sd": float(np.std(v[1])),
+             "p_both": float(np.mean(v[2])), "fell_back": fell_back / draws if m == "weibull" else 0.0}
+            for m, v in out.items()]
+
+
 def per_patient_sets(a) -> Dict[str, Dict[str, pd.DataFrame]]:
     """dataset -> run -> per-patient frame (truth, score), for every dataset the atlas has."""
     out: Dict[str, Dict[str, pd.DataFrame]] = {}
@@ -497,6 +533,37 @@ def referral_by_grade(a) -> pd.DataFrame:
                                                 referred=("referred", "mean")).reset_index()
 
 
+def cmd_budget(a) -> int:
+    """grading_budget for every run on every dataset: weibull vs rate per budget."""
+    from cv_verdict import weibull_cutoff
+    rng = np.random.default_rng(20261212)
+    cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
+    ref = {}
+    for k, (yv, sv) in validation_patients(cvp).items():
+        c = weibull_cutoff(sv[yv == 1], 0.85)
+        ref[k] = (c, float((sv[yv == 0] < c).mean()))
+    rows = []
+    for d, runs in per_patient_sets(a).items():
+        for run, per in sorted(runs.items()):
+            y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
+            for n in BUDGETS:
+                for r in grading_budget(y, s, n, ref[run][0], ref[run][1], a.draws, rng):
+                    rows.append({"dataset": d, "run": run, **r})
+    res = pd.DataFrame(rows)
+    os.makedirs(a.out, exist_ok=True)
+    res.to_csv(os.path.join(a.out, "grading_budget_runs.csv"), index=False)
+    sm = (res.groupby(["dataset", "budget", "method"])
+          [["sens", "sens_sd", "spec", "spec_sd", "p_both", "fell_back"]].mean().reset_index())
+    sm.to_csv(os.path.join(a.out, "grading_budget.csv"), index=False)
+    txt = ("GRADING BUDGET (a new site grades n random patients of its own, then sets its cutoff by the "
+           f"rule's Weibull placement on the referable ones, or by rate with the sample's referable rate; "
+           f"target 0.85; mean over runs of {a.draws} draws)\n" + sm.round(3).to_string(index=False))
+    print(txt)
+    with open(os.path.join(a.out, "grading_budget.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 def cmd_extras(a) -> int:
     rng = np.random.default_rng(20261211)
     os.makedirs(a.out, exist_ok=True)
@@ -561,8 +628,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     e.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     e.add_argument("--draws", type=int, default=200)
     e.add_argument("--out", default="exp_atlas/extras")
+    b = sub.add_parser("budget")
+    b.add_argument("--atlas", default="exp_atlas")
+    b.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    b.add_argument("--draws", type=int, default=200)
+    b.add_argument("--out", default="exp_atlas/budget")
     a = ap.parse_args(argv)
-    return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras}[a.cmd](a)
+    return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget}[a.cmd](a)
 
 
 if __name__ == "__main__":
