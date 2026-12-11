@@ -191,3 +191,21 @@ def test_compare_arms_pairs_by_fold_and_seed():
     r = ca.compare_arms(base, new).set_index("metric")
     assert r.loc["auroc", "runs"] == 2 and r.loc["auroc", "new_higher"] == 1
     assert r.loc["sens_0.85", "delta"] == pytest.approx(0.08)
+
+
+def test_spec_lower_bound_is_below_the_point_estimate_and_tightens_with_n():
+    assert ca.spec_lower_bound(0, 10) == 0.0
+    lb_small, lb_big = ca.spec_lower_bound(90, 100), ca.spec_lower_bound(900, 1000)
+    assert lb_small < 0.9 and lb_big < 0.9 and lb_big > lb_small
+
+
+def test_protocol_v2_false_certification_is_bounded_on_a_hard_camera():
+    """A camera that cannot meet both targets at once: v2 must rarely certify it wrongly."""
+    rng = np.random.default_rng(15)
+    y = np.array([0] * 3000 + [1] * 1000)
+    s = np.r_[rng.normal(0, 1, 3000), rng.normal(1.6, 1, 1000)]      # oracle spec at 0.85 sens ~0.79
+    r = ca.site_protocol_v2(y, s, 400, 200, rng)
+    assert r["certified_and_failing"] <= 0.20
+    good = np.r_[rng.normal(0, 1, 3000), rng.normal(4, 1, 1000)]
+    g = ca.site_protocol_v2(y, good, 400, 100, rng)
+    assert g["certified"] > 0.9 and g["both_if_certified"] > 0.85

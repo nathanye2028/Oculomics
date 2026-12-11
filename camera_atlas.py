@@ -516,6 +516,53 @@ def site_protocol(y: np.ndarray, s: np.ndarray, n: int, source_spec: float, draw
             "both_overall": float(both.mean())}
 
 
+def spec_lower_bound(k: int, n: int, delta: float = 0.10) -> float:
+    """One-sided (1 - delta) Clopper-Pearson lower bound on a proportion k / n."""
+    from scipy.stats import beta
+    return 0.0 if k <= 0 else float(beta.ppf(delta, k, n - k + 1))
+
+
+def site_protocol_v2(y: np.ndarray, s: np.ndarray, n: int, draws: int, rng: np.random.Generator,
+                     target_sens: float = 0.85, target_spec: float = 0.825,
+                     delta_sens: float = 0.10, delta_spec: float = 0.10) -> Dict[str, float]:
+    """Protocol v2, written after v1 (``site_protocol``) failed on the phone: certify only if
+      1. the graded sample holds >= 15 referable patients, cutoff = ``tolerance_cutoff`` on them
+         (P(sens >= target_sens) >= 1 - delta_sens), and
+      2. the one-sided (1 - delta_spec) Clopper-Pearson lower bound of the sample's specificity at
+         that cutoff is >= target_spec.
+    The cutoff uses the referable patients only, so given the cutoff the bound on the
+    non-referable ones is valid, and P(certified and failing a target) <= delta_sens +
+    delta_spec (union bound) on any camera. Otherwise the site is refused (grade more)."""
+    if len(y) < n + 30:
+        return {"budget": n, "draws": 0}
+    cert, fail, both, se, sp = [], [], [], [], []
+    for _ in range(draws):
+        pick = rng.choice(len(y), n, replace=False)
+        rest = np.ones(len(y), bool)
+        rest[pick] = False
+        yp, sp_ = y[pick], s[pick]
+        ok = False
+        c = float("nan")
+        if (yp == 1).sum() >= MIN_POS_FOR_GUARANTEE:
+            c, _ = tolerance_cutoff(sp_[yp == 1], target_sens, delta_sens)
+            neg = sp_[yp == 0]
+            ok = len(neg) > 0 and spec_lower_bound(int((neg < c).sum()), len(neg), delta_spec) >= target_spec
+        cert.append(ok)
+        if ok:
+            a, b = sens_spec(y[rest], s[rest], c)
+            se.append(a); sp.append(b)
+            good = a >= target_sens and b >= target_spec
+            both.append(good); fail.append(not good)
+        else:
+            fail.append(False)
+    cert = np.asarray(cert)
+    return {"budget": n, "draws": draws, "certified": float(cert.mean()),
+            "certified_and_failing": float(np.mean(fail)),
+            "both_if_certified": float(np.mean(both)) if both else float("nan"),
+            "sens_if_certified": float(np.mean(se)) if se else float("nan"),
+            "spec_if_certified": float(np.mean(sp)) if sp else float("nan")}
+
+
 def grading_budget(y: np.ndarray, s: np.ndarray, n: int, shipped: float, source_spec: float,
                    draws: int, rng: np.random.Generator, target: float = 0.85) -> List[dict]:
     """A new site grades ``n`` patients drawn at random from its own stream, then sets its
@@ -672,7 +719,8 @@ def cmd_protocol(a) -> int:
         for run, per in sorted(runs.items()):
             y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
             for n in (100, 200, 400, 800):
-                r = site_protocol(y, s, n, spec_src[run], a.draws, rng)
+                r = (site_protocol_v2(y, s, n, a.draws, rng) if a.version == 2
+                     else site_protocol(y, s, n, spec_src[run], a.draws, rng))
                 if r.get("draws"):
                     rows.append({"dataset": d, "run": run, **r})
     res = pd.DataFrame(rows)
@@ -680,9 +728,12 @@ def cmd_protocol(a) -> int:
     res.to_csv(os.path.join(a.out, "protocol_runs.csv"), index=False)
     sm = res.groupby(["dataset", "budget"]).mean(numeric_only=True).drop(columns=["draws"]).reset_index()
     sm.to_csv(os.path.join(a.out, "protocol.csv"), index=False)
-    txt = ("SITE PROTOCOL (grade n random patients; >= 15 referable: sensitivity-guaranteed cutoff, else rate; "
-           f"certify if the sample's specificity >= {CERTIFY_SPEC}; judged on the site's other patients; mean over "
-           f"runs of {a.draws} draws)\n" + sm.round(3).to_string(index=False))
+    head = ("SITE PROTOCOL v1 (grade n random patients; >= 15 referable: sensitivity-guaranteed cutoff, else rate; "
+            f"certify if the sample's specificity >= {CERTIFY_SPEC}") if a.version == 1 else (
+            "SITE PROTOCOL v2 (grade n random patients; certify only with >= 15 referable, the sensitivity-guaranteed "
+            "cutoff and a 90 % lower bound on the sample's specificity >= 0.825; P(certified and failing) <= 0.20")
+    txt = (head + f"; judged on the site's other patients; mean over runs of {a.draws} draws)\n"
+           + sm.round(3).to_string(index=False))
     print(txt)
     with open(os.path.join(a.out, "protocol.txt"), "w") as f:
         f.write(txt + "\n")
@@ -873,6 +924,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     o.add_argument("--atlas", default="exp_atlas")
     o.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     o.add_argument("--draws", type=int, default=200)
+    o.add_argument("--version", type=int, choices=(1, 2), default=1)
     o.add_argument("--out", default="exp_atlas/protocol")
     k = sub.add_parser("collect")
     k.add_argument("--runs", required=True)
