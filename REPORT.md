@@ -3220,3 +3220,18 @@ cutoff (mean over the 25 runs):
 - So a learned quality gate (the cross-camera report's next step 4) can win back at most about 0.02 specificity
   on these cameras. Its real job would be to ask for retakes, which the graders' gate did for 7 % of Nikon
   patients. It is not trained here.
+
+**Can the device tell that it is on an unfamiliar camera? (11 December, evening; `camera_novelty.py`,
+`tests/test_camera_novelty.py` 4; design fixed before it ran.)** The cutoff does not travel, so a new camera
+needs the site protocol. A device that notices an unfamiliar camera could ask for calibration itself, and
+notice when a calibrated site's camera changes (the cross-camera report's idea 1). Method: each fold's
+seed-0 network embeds photos with its trunk; a Gaussian (Ledoit-Wolf covariance) is fitted to that fold's
+own training photos (phone, and 3,000 Canon training photos drawn at random); a photo's novelty is its
+Mahalanobis distance. A photo is flagged above the 99th percentile of the fold's validation photos (phone
+and Canon), so about 1 % of familiar photos are flagged by construction. A site is flagged when the median
+distance of its first 10 or 25 photos exceeds the 99th percentile of that median over 2,000 validation
+sites. Judged on each fold's held-out phone and Canon test photos (familiar) and on BRSET Nikon, DDR and
+APTOS (unfamiliar; 3,000 photos each from DDR and APTOS, drawn at random); seed 20261216. Reading fixed
+beforehand: useful as a trigger if, at 25 photos, familiar sites are flagged at most 2 % of the time and
+every unfamiliar camera at least 90 %, in every fold. Nikon is the hard case: same dataset, clinic and
+graders as the Canon, a different camera. Results to follow.
