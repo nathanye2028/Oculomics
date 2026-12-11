@@ -82,3 +82,23 @@ def test_shifted_camera_moves_the_frozen_cutoff_but_not_the_oracle():
     assert b["auroc"] == pytest.approx(a["auroc"])
     assert b["oracle_spec_0.85"] == pytest.approx(a["oracle_spec_0.85"])
     assert b["sens_0.85"] < a["sens_0.85"] - 0.2
+
+
+def test_local_recalibration_perfect_ranking_and_too_few_positives():
+    rng = np.random.default_rng(0)
+    y = np.array([0] * 300 + [1] * 100)
+    s = np.r_[np.linspace(0.0, 0.4, 300), np.linspace(0.6, 1.0, 100)]
+    r = ca.local_recalibration(y, s, 30, 0.85, 50, rng)
+    assert r["draws"] == 50 and r["spec"] == pytest.approx(1.0)
+    assert 0.7 < r["sens"] < 1.0 and 0 <= r["p_both"] <= 1
+    few = ca.local_recalibration(np.array([0] * 50 + [1] * 12), np.linspace(0, 1, 62), 10, 0.85, 5, rng)
+    assert few["draws"] == 0
+
+
+def test_local_recalibration_sensitivity_aims_at_target():
+    """The Weibull cutoff on n referable patients gives about the target sensitivity on new ones."""
+    rng = np.random.default_rng(3)
+    y = np.array([0] * 2000 + [1] * 2000)
+    s = np.r_[rng.normal(0, 1, 2000), rng.normal(2, 1, 2000)]
+    r = ca.local_recalibration(y, s, 100, 0.85, 300, rng)
+    assert r["sens"] == pytest.approx(0.85, abs=0.02)

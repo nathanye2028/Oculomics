@@ -380,6 +380,112 @@ def cmd_analyze(a) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- #
+# extras (CPU): local-label recalibration curve and seed ensembles
+# --------------------------------------------------------------------------- #
+LOCAL_N = (10, 20, 30, 50, 100)
+
+
+def local_recalibration(y: np.ndarray, s: np.ndarray, n_pos: int, target: float, draws: int,
+                        rng: np.random.Generator) -> Dict[str, float]:
+    """A site grades ``n_pos`` of its referable patients and sets its own cutoff at the
+    Weibull position for sensitivity ``target`` on them (the rule's own placement); the
+    cutoff is then judged on the site's other patients. Mean over ``draws``."""
+    from cv_verdict import weibull_cutoff
+    pos = np.flatnonzero(y == 1)
+    if len(pos) < n_pos + 5:
+        return {"n_pos": n_pos, "target": target, "draws": 0}
+    se, sp, both = [], [], []
+    for _ in range(draws):
+        pick = rng.choice(pos, n_pos, replace=False)
+        c = weibull_cutoff(s[pick], target)
+        rest = np.ones(len(y), bool)
+        rest[pick] = False
+        a, b = sens_spec(y[rest], s[rest], c)
+        se.append(a); sp.append(b); both.append(a >= 0.85 and b >= 0.825)
+    return {"n_pos": n_pos, "target": target, "draws": draws, "sens": float(np.mean(se)),
+            "sens_sd": float(np.std(se)), "spec": float(np.mean(sp)), "spec_sd": float(np.std(sp)),
+            "p_both": float(np.mean(both))}
+
+
+def per_patient_sets(a) -> Dict[str, Dict[str, pd.DataFrame]]:
+    """dataset -> run -> per-patient frame (truth, score), for every dataset the atlas has."""
+    out: Dict[str, Dict[str, pd.DataFrame]] = {}
+    cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
+    out["mbrset_phone"] = {run_key(r): patients(g[["patient", "eye", "gradable", "truth", "p"]])
+                           for r, g in cvp[cvp["part"] == "test"].groupby("run")}
+    for d in DATASETS:
+        f = os.path.join(a.atlas, d, "scores.csv")
+        if os.path.isfile(f):
+            sc = pd.read_csv(f, dtype={"file": str, "patient": str})
+            out[d] = {c.split("__", 1)[1]: patients(photo_rows(sc, sc[c].to_numpy(dtype=float)))
+                      for c in sc.columns if c.startswith("p_dr_referable__")}
+    return out
+
+
+def ensemble_rows(a) -> List[dict]:
+    """One device per fold = the mean of its five seeds' photo scores, cutoff placed on the
+    fold's validation patients (shared by its seeds) scored by that mean. mBRSET: the
+    fold's own test patients; atlas datasets: every patient."""
+    cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
+    cvp = cvp.assign(fold=cvp["run"].map(lambda r: int(re.search(r"fold(\d+)", r).group(1))))
+    rows = []
+    keep = ["patient", "eye", "gradable", "truth"]
+    for k, g in cvp.groupby("fold"):
+        def ens(part):
+            h = g[g["part"] == part]
+            p = h.groupby("file")["p"].mean()
+            first = h.drop_duplicates("file").set_index("file")[keep]
+            return patients(first.assign(p=p.reindex(first.index)).reset_index())
+        v = ens("val")
+        yv, sv = v["truth"].to_numpy(dtype=int), v["score"].to_numpy(dtype=float)
+        t = ens("test")
+        rows.append({"dataset": "mbrset_phone", "device": f"fold{k}_ensemble", "fold": k,
+                     **run_metrics(yv, sv, t["truth"].to_numpy(dtype=int), t["score"].to_numpy(dtype=float))})
+        for d in DATASETS:
+            f = os.path.join(a.atlas, d, "scores.csv")
+            if not os.path.isfile(f):
+                continue
+            sc = pd.read_csv(f, dtype={"file": str, "patient": str})
+            cols = [c for c in sc.columns if c.startswith(f"p_dr_referable__fold{k}_seed")]
+            per = patients(photo_rows(sc, sc[cols].mean(axis=1).to_numpy(dtype=float)))
+            rows.append({"dataset": d, "device": f"fold{k}_ensemble", "fold": k,
+                         **run_metrics(yv, sv, per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float))})
+    return rows
+
+
+def cmd_extras(a) -> int:
+    rng = np.random.default_rng(20261211)
+    sets = per_patient_sets(a)
+    rec = []
+    for d, runs in sets.items():
+        for run, per in sorted(runs.items()):
+            y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
+            for n in LOCAL_N:
+                for t in TARGETS:
+                    rec.append({"dataset": d, "run": run, **local_recalibration(y, s, n, t, a.draws, rng)})
+    rec = pd.DataFrame(rec)
+    os.makedirs(a.out, exist_ok=True)
+    rec.to_csv(os.path.join(a.out, "local_recalibration_runs.csv"), index=False)
+    rs = (rec[rec["draws"] > 0].groupby(["dataset", "target", "n_pos"])
+          [["sens", "sens_sd", "spec", "spec_sd", "p_both"]].mean().reset_index())
+    rs.to_csv(os.path.join(a.out, "local_recalibration.csv"), index=False)
+    ens = pd.DataFrame(ensemble_rows(a))
+    ens.to_csv(os.path.join(a.out, "ensemble_devices.csv"), index=False)
+    cols = ["auroc", "sens_0.85", "spec_0.85", "sens_0.875", "spec_0.875", "oracle_spec_0.85",
+            "sens_em", "spec_em", "sens_rate", "spec_rate"]
+    es = ens.groupby("dataset", sort=False)[[c for c in cols if c in ens.columns]].mean()
+    with pd.option_context("display.width", 220, "display.max_columns", 40):
+        txt = "\n".join(["LOCAL RECALIBRATION (a site grades n of its referable patients and sets its own "
+                         f"cutoff; mean over runs of {a.draws} draws)", rs.round(3).to_string(index=False), "",
+                         "SEED-ENSEMBLE DEVICES (one per fold: mean of its five seeds; mean over folds)",
+                         es.round(3).to_string()])
+    print(txt)
+    with open(os.path.join(a.out, "extras.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Frozen cross-validation models on unseen cameras.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -400,8 +506,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     z.add_argument("--runs", default="exp_cv_mixed")
     z.add_argument("--brset-root", default=None)
     z.add_argument("--out", default="exp_atlas/atlas")
+    e = sub.add_parser("extras")
+    e.add_argument("--atlas", default="exp_atlas")
+    e.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    e.add_argument("--draws", type=int, default=200)
+    e.add_argument("--out", default="exp_atlas/extras")
     a = ap.parse_args(argv)
-    return cmd_score(a) if a.cmd == "score" else cmd_analyze(a)
+    return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras}[a.cmd](a)
 
 
 if __name__ == "__main__":
