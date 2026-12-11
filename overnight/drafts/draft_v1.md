@@ -170,9 +170,134 @@ cross-validation verdict (0.854 / 0.900, 4 of 5 seeds), which they reproduce on 
   gains specificity on real patients (REPORT §10.15), so their specificity is likely understated.
 - Their case mix is enriched (41-45 % referable against 6-23 %), their grading protocols differ from
   BRSET's, and their quality is uncontrolled (every photo counted as gradable). Part of DDR's low
-  sensitivity may be a grading boundary at moderate NPDR rather than missed disease: [TODO: referral by
-  grade, from the extras job].
+  sensitivity is a grading boundary at moderate NPDR (section 3.5), but not all of it.
 - Development evidence only: no bar is judged, and nothing here is a one-look test.
 
-[TODO: 3.5 local recalibration curve and seed ensembles, from the extras job]
-[TODO: 3.6 the mixed+Nikon training experiment]
+### 3.5 Three follow-up readings
+
+**Who is referred, by grade** (share referred at the shipped cutoff, by the patient's worst ICDR grade;
+mean over runs):
+
+| | grade 0 | 1 (mild) | 2 (moderate) | 3 (severe) | 4 (PDR) |
+|---|---|---|---|---|---|
+| Nikon | 0.133 | 0.754 | 0.924 | 1.000 | 0.979 |
+| APTOS | 0.017 | 0.879 | 0.989 | 0.994 | 0.983 |
+| DDR | 0.021 | 0.147 | 0.669 | 0.946 | 0.833 |
+
+Each camera fails differently. Nikon's specificity loss is healthy eyes (13 % of grade-0 patients
+referred, against 2 % on DDR and APTOS): a camera-specific false-positive pattern [TODO: look at the
+highest-scoring grade-0 Nikon photos]. APTOS's is mild DR (88 % of grade-1 photos referred): the
+model treats APTOS's mild as referable, a grading-boundary effect. DDR's sensitivity loss is mostly
+moderate NPDR (a third of grade-2 photos missed), again plausibly a boundary, but 17 % of its PDR
+photos are missed too, which no boundary explains. [VERIFY: whether DDR's grade-4 photos include
+laser-treated eyes, which look different from untreated PDR.]
+
+**When the site grades its own referable patients** (the rule's own Weibull placement on n of the
+site's referable patients, judged on the rest; 200 draws per run, mean over runs; target 0.85):
+
+| | n = 10 | n = 30 | n = 100 |
+|---|---|---|---|
+| Nikon sensitivity (SD) / specificity | 0.881 (0.088) / 0.950 | 0.856 (0.066) / 0.982 | 0.851 (0.052) / 0.989 |
+| DDR | 0.837 (0.097) / 0.838 | 0.847 (0.063) / 0.869 | 0.849 (0.035) / 0.886 |
+| APTOS | 0.881 (0.091) / 0.905 | 0.855 (0.060) / 0.920 | 0.850 (0.037) / 0.923 |
+
+Local labels remove the camera's bias completely: sensitivity lands on target on every camera,
+including DDR (0.707 shipped). What they cannot remove is the noise of a small sample: with 30
+referable patients the SD of sensitivity is about 0.06, so about half of sites aiming at 0.85 land
+below it. Aiming at 0.875 with 30-100 local referable patients met both targets in 70-79 % of draws on
+Nikon and APTOS and 29-51 % on DDR (`extras/local_recalibration.csv`).
+
+**Seed ensembles** (one device per fold = the mean of its five seeds' scores, cutoff on the fold's
+validation patients): AUROC rises slightly everywhere (phone 0.947 to 0.954, Nikon 0.978 to 0.980, DDR
+0.938 to 0.945, APTOS 0.963 to 0.964), but the operating point moves exactly as before (DDR sensitivity
+0.713). Ensembling buys ranking, not transfer, at five times the compute.
+
+**`rate` with the clinic's true referable rate** (as if known): sensitivity / specificity phone 0.842 /
+0.921, Canon 0.947 / 0.931, Nikon 0.924 / 0.929, DDR 0.831 / 0.909, APTOS 0.847 / 0.922. The rule
+itself is close to uniform across cameras; what failed on DDR was EM's estimate of the rate.
+[TODO: grading-budget comparison, `budget` job: random graded sample -> Weibull vs rate.]
+
+### 3.6 Training on a third camera (mixed + Nikon)
+
+[TODO: fold 0, seeds 0-4, job 5214144; compare with the fold-0 CV runs on phone, Canon, DDR, APTOS.]
+
+## 4. Diagnosis: where cross-camera accuracy goes
+
+1. **Not mainly in the ranking.** The frozen models rank every unseen camera well enough to pass with
+   a correctly placed cutoff (oracle specificity 0.894-0.990 at sensitivity 0.85). The phone itself,
+   in-domain, is among the hardest (0.918).
+2. **Mainly in the operating point.** A cutoff placed on phone validation patients lands anywhere
+   from sensitivity 0.71 (DDR) to 0.99 (APTOS). This repeats, on three new cameras, what the project
+   found going from tabletop to phone (REPORT §10.8): cameras compress or stretch the score scale.
+3. **Partly in where graders draw the line.** On APTOS and DDR the errors sit at the mild/moderate
+   boundary (section 3.5), which a model trained on BRSET/mBRSET grades cannot know.
+4. **Partly in camera-specific false positives** (Nikon healthy eyes, 13 % referred).
+5. **Not fixable by unlabelled data alone.** EM-based re-setting depends on the Platt map holding;
+   under compression it under-reads the disease rate and makes things worse (DDR). Knowing the rate
+   fixes it (`rate` with the true rate).
+6. **Quality is camera-specific too.** AutoMorph's EyePACS-trained quality model rejected 51 % of
+   mBRSET phone photos (tonight's vessel run), while mBRSET's own grading left only 6 of 1,291
+   patients without a gradable photo (REPORT §10.19). The device has no quality model of its own; the
+   dataset's quality label stands in for it [CHANGELOG.md:278].
+
+## 5. What to do next, ranked
+
+Each item: evidence, expected gain, cost, and how to test it without spending the Messidor-2 look.
+
+1. **Ship a site-calibration protocol, not a single cutoff.** Evidence: section 3 (oracle passes
+   everywhere; shipped cutoff fails on DDR; local labels recentre sensitivity on every camera; `rate`
+   with a known referable rate is near-uniform). Protocol to test: the device starts with the shipped
+   cutoff, a grader over-reads a random sample of the first n patients, and the cutoff is re-set from
+   them [TODO: Weibull or rate, and n, from the budget job]. Cost: grader time at each new site; no
+   retraining. Test: the atlas already supports it; register it as a reported-not-judged row in the
+   Messidor-2 plan.
+2. **Treat the Messidor-2 target as a tabletop question.** On tabletop-like cameras (Canon, Nikon,
+   APTOS) the shipped cutoff errs toward over-referral, so the binding risk there is specificity, not
+   sensitivity (section 6). Decide before registering §10.20.
+3. **Train on more cameras, then measure the operating-point spread, not just AUROC.** [TODO: result
+   of mixed + Nikon.] The success measure for any multi-camera training is how far sensitivity at the
+   shipped cutoff moves across cameras (here 0.71-0.99), because ranking is already adequate.
+   GDRNet's FundusAug and domain-class re-balancing (DGDR) target the same shift and are the natural
+   next step if more cameras help.
+4. **Give the device its own quality gate.** Train the existing `quality` target (LABEL_REGISTRY) on
+   BRSET and mBRSET quality labels and check it on each camera, so retakes do not depend on a dataset's
+   grading. AutoMorph's 51 % phone rejection shows a borrowed quality model will not do.
+5. **Cut the cutoff noise at home.** The final device should place its cutoff on more referable
+   validation patients than 30 (simulated SD 0.057 at this size, 0.021 at 300; REPORT.md:1745-1747),
+   for example by pooling the cross-validation folds' out-of-fold scores for a final model trained on
+   everything. Seed ensembles add a little ranking but nothing to transfer.
+6. **Edema in the referral rule.** Step 1 kept rule A on a knife edge; rule B at target 0.85 meets
+   both targets on IDx-DR's definition on mBRSET (0.861 / 0.885). Worth a dedicated test, but it is a
+   phone-specific gain of about 0.02 sensitivity, smaller than any camera effect above.
+7. **Do not repeat:** test-time AdaBN for the operating point (cuts sensitivity, REPORT §10.8,
+   §10.18), the anchor threshold (fails under compression), the phone simulator as a substitute for
+   phone labels (REPORT §10.14), label-free updating in the field (REPORT §10.18).
+
+## 6. What the atlas means for the Messidor-2 test (REPORT §10.20)
+
+Messidor-2 is a tabletop camera (Topcon TRC NW6) with an enriched case mix (26 % of photos referable,
+REPORT §10.20). On every tabletop-like camera tonight the phone-placed cutoff gave high sensitivity
+(0.955-0.988) and lower specificity (Nikon 0.862, worst run 0.659; APTOS 0.836), and raising the
+validation target from 0.85 to 0.875 bought almost no sensitivity there (Nikon 0.955 to 0.961, APTOS
+0.988 to 0.991) for about 0.03 of specificity (Nikon 0.862 to 0.831, APTOS 0.836 to 0.829). The draft
+chose 0.875 for the phone, where sensitivity was the binding endpoint. On a tabletop camera the binding
+endpoint is likely specificity, and 0.875 moves the wrong way. Options for the author before
+registration: keep 0.85 as the primary (the rule the lockbox and cross-validation judged), or keep 0.875
+and accept the risk; in either case add the label-free EM re-set as a reported-not-judged row, since it
+raised specificity on Nikon (0.862 to 0.905) and APTOS (0.836 to 0.902) while keeping sensitivity above
+0.91, but report that it failed on DDR. If Messidor-2 behaves like DDR instead (compressed referable
+scores), sensitivity is the risk and no label-free method tonight would have helped.
+
+## 7. Limitations
+
+- Everything tonight is development evidence: no pre-registered bar, no one-look data.
+- DDR and APTOS are photo-level, enriched, and graded by other protocols; their specificity is
+  probably understated and their grade boundaries differ.
+- The Nikon result uses every Nikon patient; the earlier §10.8 Nikon numbers used a different model.
+- The training experiment (section 3.6) is one fold and five seeds.
+- No new handheld camera was available: every unseen camera tonight is tabletop or mixed, so the
+  atlas says little about a second phone.
+
+## 0. Summary (to move to the top)
+
+[TODO]
