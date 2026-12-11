@@ -2812,3 +2812,138 @@ registration.
 The summaries are in `exp_cv/` on the Mac (`cv_verdict.txt`, `cv_verdict.csv`,
 `cv_verdict_folds.csv`, `checks.csv`; ignored by git). The pooled photo-level `predictions.csv`
 stays on the lab box.
+
+### 10.20 DRAFT pre-registration: the frozen models on Messidor-2, the once-only external test (drafted 10 December 2026; not registered, nothing run)
+
+*Status: draft. It is registered by a dated addendum committed with the hashes below, after the
+steps marked "before registration" are done. Until then any part may change.*
+
+**Why.** The cross-validation (§10.19) passed for referable DR (0.854 / 0.900) and failed IDx-DR's
+definition by about two referred patients (0.844 / 0.904). At validation target 0.875, reported
+and not judged, both endpoints cleared both targets (0.882 / 0.852 and 0.873 / 0.856). Every
+mBRSET patient has now been a test patient, so the next test needs data that no part of the
+build has touched. Messidor-2 is that data. The frozen recipe trains only on BRSET Canon and
+mBRSET, `train_retinareach.py` refuses Messidor-2 (`ONCE_ONLY_DATASETS`), and the once-only
+ledger (`external_test_ledger.json`) has no entry on the Mac or on the box. It answers the caveat §10.19 left open, a second site: French patients,
+a Topcon TRC NW6 tabletop camera that no run trained on, and an independent adjudicated
+reference standard. It does not test the handheld camera; that claim still rests on mBRSET.
+This plan replaces the Messidor-2 look planned in §10.8-10.9 (the `ck_rr_canon` checkpoints
+with test-time calibration), which was never run; those models were superseded by the frozen
+recipe.
+
+**Already seen, before registration.**
+
+- The box holds a repackaged copy (`/data/users4/nshaik3/Datasets/Messidor2`). Its label file
+  `messidor_data.csv` (SHA-256 `5ddc3facb6677851758a407b6a85a8940e2f3a777400029529774a8dd057d4cb`)
+  has columns `id_code, diagnosis, adjudicated_dme, adjudicated_gradable`: Krause et al.'s
+  adjudicated grades (Ophthalmology 2018;125:1264-72). The images are 1,744 PNGs cropped to
+  the field of view and resized to 512 x 512; the 4 photos adjudicated ungradable are missing
+  (1,748 in the release). There is no exam pairing, so each photo loads as its own patient.
+- Photo-level label counts, read on 10 December to size the test (no model output): ICDR
+  0/1/2/3/4 = 1,017 / 270 / 347 / 75 / 35. 457 photos have referable DR and 151 have DME, 8 of
+  them without referable DR. Patient-level counts need the pairing.
+- The 25 cross-validation runs' scores on mBRSET (§10.19) are opened. Here they are used only
+  for development (Step 1).
+- *[Author to confirm before registration: no Messidor-2 performance number from any model in
+  this project has been seen.]*
+
+**Data (needs the author).** The official release from ADCIS (free for research and teaching
+under its licence; 874 exams, 1,748 photos). It has full-resolution originals (Messidor-Original:
+529 exams, PNG; Messidor-Extension: 345 exams, JPG) and the spreadsheet that pairs each exam's
+two photos. Patients are exams, from that spreadsheet. Labels are the Krause file above, joined
+by image id. If the originals cannot be had, the 512 px copy is used with the official pairing.
+That choice is recorded before registration, never after a score exists.
+
+**Models.** The 25 cross-validation checkpoints `ck_cv_mixed/fold<k>/seed<s>.pt`, unchanged:
+no retraining, and no calibration on Messidor-2 (no AdaBN, no threshold re-set from its photos).
+The device ships with its cutoff. Each run keeps its own 130 mBRSET validation patients (about 30
+referable) and their saved scores, `exp_cv_mixed/fold<k>/seed<s>/predictions_val_mixed.csv`
+(`p_dr_referable`, `p_edema`). Photos are scored by the trainer's evaluation path, as
+`patient_cutoff.rescore` does (`build_from_checkpoint`, `MultiTargetDataset`, crop to the field
+of view, 512 px, deterministic). That path reproduced the runs' own test scores to 2.4e-7.
+
+**The rule. Step 1 picks one of two by a criterion fixed here.**
+
+- *A, DR only.* `patient_eye_mean` on `p_dr_referable`: each eye's gradable photos averaged,
+  the worse eye. Referred at or above a cutoff at the Weibull position for validation
+  sensitivity 0.875 on the run's validation patients, truth = referable DR. This is §10.19's
+  0.875 row.
+- *B, either finding.* Each eye's gradable photos averaged for each head. The eye's score is
+  the larger of its mean DR score and its mean edema score, and the patient's is the worse eye.
+  The cutoff is at validation sensitivity 0.875 with truth = referable DR or edema. It targets
+  the edema-only patients that rule A missed in §10.19.
+- *Step 1, development, before registration.* On §10.19's out-of-fold scores, all 1,285 scored
+  patients, pooled as `cv_verdict.py` pools them, compute both rules at 0.875. Adopt B if its
+  endpoint-2 mean sensitivity is higher than A's and its mean specificity is at most 0.010
+  lower; otherwise adopt A. Both rules' Step 1 numbers go into the addendum as development
+  results.
+- *Check first.* Rule A, computed by the new code on those scores, must reproduce §10.19's 0.875
+  row (0.882 / 0.852 for referable DR, 0.873 / 0.856 for IDx-DR's definition) before Step 1 is
+  read.
+- Why 0.875: the rule places its cutoff so that test sensitivity comes out near its target. At
+  0.85 that leaves no margin over the bar; at 0.875 it leaves about 0.025, and on mBRSET the cost
+  was specificity 0.852-0.856, still about 0.03 above 0.825.
+
+**Endpoints.** Per patient (exam). A patient with no gradable photo is a retake, reported and not
+scored. Every run scores every Messidor-2 patient; there are no folds on Messidor-2.
+
+1. *Primary, IDx-DR's definition.* Truth = ICDR 2 or worse, or DME, in any gradable photo.
+   **Pass** if the mean over the 25 runs of sensitivity is at least 0.85 and of specificity at
+   least 0.825.
+2. *Secondary, referable DR.* Truth = ICDR 2 or worse. The same bar, as its own claim, reported
+   whatever the primary shows.
+
+**Reported, not judged.**
+
+- 95 % intervals from 2,000 bootstrap resamples of Messidor-2 patients and of each run's
+  validation patients, with each cutoff re-placed (as §10.19's amendment).
+- Per run, and the number of runs meeting both targets.
+- The rule not adopted in Step 1, and §10.19's rule (A at 0.85), on the same scores.
+- The patient-level AUROC of the rule's score (ranking, no cutoff), mean over runs.
+- Messidor-Original and Messidor-Extension separately.
+- Precedent, not a bar: IDx-DR on Messidor-2 reached sensitivity 96.8 % (95 % CI 93.3-98.8) and
+  specificity 87.0 % (84.2-89.4) for referable DR (Abràmoff MD et al., Invest Ophthalmol Vis
+  Sci 2016;57:5200-6). Its reference was three retina specialists, not the Krause adjudication,
+  and the device was built for tabletop photos.
+
+**One look.**
+
+- Before any Messidor-2 photo is scored, a dated addendum is committed and pushed with: the rule
+  Step 1 chose and both rules' Step 1 numbers; the patient counts after pairing (labels only);
+  and the SHA-256 of the 25 checkpoints, of `external_cutoffs.csv` (each run's cutoff, written
+  from its saved validation scores), of the scoring code and its tests, and of the image list,
+  the pairing sheet and the label file.
+- The look goes through `score_once.py`'s ledger: it is opened before any score exists, and a
+  completed look at `messidor2` refuses every later run. Within the run, every photo is scored
+  and the predictions file's SHA-256 is written to the ledger before the label file is read.
+- No rerun, and no change of rule, cutoff, model, data or bar afterwards. A crash before the
+  verdict is printed may be retried, with the same checkpoints only.
+
+**What to expect.** Each cutoff is placed on phone photos and applied to photos from a tabletop
+camera none of the runs saw, so a camera shift can move the operating point either way. The
+closest evidence is BRSET's tabletop test photos: there the runs' phone-placed photo thresholds
+kept sensitivity near 0.9 (run fold 0 / seed 0: 0.895 / 0.979, photo level), but that was BRSET's
+own camera, country and graders. A fail would not undo the mBRSET result. It would show that
+the operating point does not carry to a new site and camera without recalibration, which is a
+deployment finding and would be reported as one. *[Before registration: the patient counts and
+the sampling width of sensitivity at that count.]*
+
+**What this would claim, if it passes.** At a second site, on a camera and population the models
+never saw, against an independent adjudicated reference, the frozen models with cutoffs set on
+phone patients meet both IDx-DR targets on average for IDx-DR's definition. It would not show
+handheld performance outside Brazil; that needs new handheld data.
+
+**Before registration, in order.**
+
+1. The author obtains the ADCIS release and confirms the "already seen" line above.
+2. Code and tests:
+   - `external_once.py` (new): scores the 25 checkpoints through `patient_cutoff`'s
+     evaluation path, applies the frozen cutoffs, writes and hashes the predictions, then
+     computes the verdict. It reuses `score_once.py`'s ledger.
+   - `external_cutoffs.py` (new): each run's cutoff from its saved validation scores, plus
+     Step 1.
+   - Tests: §10.19's 0.875 row is reproduced; exam pairing; retakes; the either-finding rule;
+     the ledger's refusal; predictions hashed before labels are read.
+3. The check, then Step 1. The rule is chosen.
+4. The addendum is committed and pushed. Then the look: one GPU, 25 checkpoints x 1,748 photos,
+   minutes.
