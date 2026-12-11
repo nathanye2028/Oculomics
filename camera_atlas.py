@@ -547,8 +547,8 @@ def cmd_budget(a) -> int:
         for run, per in sorted(runs.items()):
             y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
             for n in BUDGETS:
-                for r in grading_budget(y, s, n, ref[run][0], ref[run][1], a.draws, rng):
-                    rows.append({"dataset": d, "run": run, **r})
+                for r in grading_budget(y, s, n, ref[run][0], ref[run][1], a.draws, rng, a.target):
+                    rows.append({"dataset": d, "run": run, "target": a.target, **r})
     res = pd.DataFrame(rows)
     os.makedirs(a.out, exist_ok=True)
     res.to_csv(os.path.join(a.out, "grading_budget_runs.csv"), index=False)
@@ -557,7 +557,7 @@ def cmd_budget(a) -> int:
     sm.to_csv(os.path.join(a.out, "grading_budget.csv"), index=False)
     txt = ("GRADING BUDGET (a new site grades n random patients of its own, then sets its cutoff by the "
            f"rule's Weibull placement on the referable ones, or by rate with the sample's referable rate; "
-           f"target 0.85; mean over runs of {a.draws} draws)\n" + sm.round(3).to_string(index=False))
+           f"target {a.target}; mean over runs of {a.draws} draws)\n" + sm.round(3).to_string(index=False))
     print(txt)
     with open(os.path.join(a.out, "grading_budget.txt"), "w") as f:
         f.write(txt + "\n")
@@ -632,6 +632,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     b.add_argument("--atlas", default="exp_atlas")
     b.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     b.add_argument("--draws", type=int, default=200)
+    b.add_argument("--target", type=float, default=0.85)
     b.add_argument("--out", default="exp_atlas/budget")
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget}[a.cmd](a)
