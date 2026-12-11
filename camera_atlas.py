@@ -242,6 +242,15 @@ def sens_spec(y: np.ndarray, s: np.ndarray, c: float) -> Tuple[float, float]:
             float((~f[neg]).mean()) if neg.any() else float("nan"))
 
 
+def rate_cutoff(s: np.ndarray, prevalence: float, target_sens: float, source_spec: float) -> float:
+    """``retinareach.label_free_threshold``'s ``rate`` rule with a given prevalence: flag the
+    top fraction prevalence * target_sens + (1 - prevalence) * (1 - source_spec)."""
+    import math
+    f = float(np.clip(prevalence * target_sens + (1.0 - prevalence) * (1.0 - source_spec), 0.0, 1.0))
+    k = int(min(max(math.ceil(f * len(s)), 1), len(s)))
+    return float(np.sort(np.asarray(s, dtype=float))[::-1][k - 1])
+
+
 def run_metrics(y_val: np.ndarray, s_val: np.ndarray, y: np.ndarray, s: np.ndarray) -> Dict[str, float]:
     """One run on one dataset: the run's phone-validation cutoffs and label-free
     thresholds applied to the dataset's per-patient scores ``s`` with truth ``y``."""
@@ -270,6 +279,11 @@ def run_metrics(y_val: np.ndarray, s_val: np.ndarray, y: np.ndarray, s: np.ndarr
             continue
         r[f"sens_{m}"], r[f"spec_{m}"] = sens_spec(y, s, c)
         r[f"est_prev_{m}"] = float(info.get("est_prev", float("nan")))
+    # ``rate`` with the clinic's true referable rate (as if known from local registry data):
+    # separates EM's prevalence error from the rule's own (the source false-alarm rate)
+    if len(y) and ref.source_spec == ref.source_spec:
+        c = rate_cutoff(s, r["prevalence"], ref.target_sens, ref.source_spec)
+        r["sens_rate_known_prev"], r["spec_rate_known_prev"] = sens_spec(y, s, c)
     lg = _logit_np(s)
     r["median_logit_pos"] = float(np.median(lg[y == 1])) if (y == 1).any() else float("nan")
     r["median_logit_neg"] = float(np.median(lg[y == 0])) if (y == 0).any() else float("nan")
@@ -367,7 +381,7 @@ def cmd_analyze(a) -> int:
     summ.to_csv(os.path.join(a.out, "atlas_summary.csv"))
     cols = ["patients", "positives", "prevalence", "auroc", "sens_0.85", "spec_0.85", "sens_0.875",
             "spec_0.875", "oracle_spec_0.85", "sens_em", "spec_em", "est_prev_em", "sens_rate",
-            "spec_rate", "median_logit_pos", "median_logit_neg"]
+            "spec_rate", "sens_rate_known_prev", "spec_rate_known_prev", "median_logit_pos", "median_logit_neg"]
     lines = ["CAMERA ATLAS (development evidence; no bar judged). Mean over runs; per-patient eye-mean "
              "score; cutoffs placed on each run's mBRSET phone validation patients.",
              f"REPORT 10.19 primary reproduced: {chk['sensitivity']:.4f} / {chk['specificity']:.4f}", ""]

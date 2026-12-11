@@ -102,3 +102,15 @@ def test_local_recalibration_sensitivity_aims_at_target():
     s = np.r_[rng.normal(0, 1, 2000), rng.normal(2, 1, 2000)]
     r = ca.local_recalibration(y, s, 100, 0.85, 300, rng)
     assert r["sens"] == pytest.approx(0.85, abs=0.02)
+
+
+def test_rate_cutoff_matches_label_free_rate_at_the_same_prevalence():
+    from retinareach import ThresholdReference, label_free_threshold
+    rng = np.random.default_rng(5)
+    s = rng.random(500)
+    ref = ThresholdReference(0.5, 0.85, 0.2, 1.0, 0.0, 0.25, -1.0, 0.9)
+    _, info = label_free_threshold(s, ref, "rate")
+    c = ca.rate_cutoff(s, info["est_prev"], 0.85, 0.9)
+    assert c == pytest.approx(label_free_threshold(s, ref, "rate")[0])
+    r = ca.run_metrics(*_synthetic(130, 0.23, 3.0, rng), *_synthetic(800, 0.3, 3.0, rng))
+    assert 0 <= r["sens_rate_known_prev"] <= 1
