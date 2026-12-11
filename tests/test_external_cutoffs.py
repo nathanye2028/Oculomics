@@ -30,15 +30,24 @@ def test_idx_truth_matches_cv_verdict():
     assert t.loc["d", "idx"] == 0                                 # graded not referable, edema unknown
 
 
-def _table(sa, pa, sb, pb):
-    return pd.DataFrame([{"rule": "A", "target": 0.875, "endpoint": 2, "sens": sa, "spec": pa},
-                         {"rule": "B", "target": 0.875, "endpoint": 2, "sens": sb, "spec": pb}])
+def _table(sa, pa, sb, pb, target=0.875):
+    return pd.DataFrame([{"rule": "A", "target": target, "endpoint": 2, "sens": sa, "spec": pa},
+                         {"rule": "B", "target": target, "endpoint": 2, "sens": sb, "spec": pb}])
 
 
 @pytest.mark.parametrize("sb,pb,want", [(0.89, 0.85, "B"), (0.89, 0.849, "B"), (0.89, 0.8389, "A"),
                                         (0.873, 0.86, "A"), (0.86, 0.90, "A")])
 def test_decision_criterion(sb, pb, want):
-    assert ec.decide(_table(0.873, 0.856, sb, pb))["rule"] == want
+    assert ec.decide(_table(0.873, 0.856, sb, pb), target=0.875)["rule"] == want
+
+
+def test_decision_reads_the_plans_target_only():
+    """Default target is the author's 0.85; rows at the other target do not enter the decision."""
+    assert ec.DECISION_TARGET == 0.85
+    t = pd.concat([_table(0.844, 0.904, 0.861, 0.885, target=0.85),      # REPORT 10.20 Step 1 at 0.85
+                   _table(0.873, 0.856, 0.881, 0.850, target=0.875)])    # would pick B at 0.875
+    assert ec.decide(t)["rule"] == "A" and ec.decide(t)["target"] == 0.85
+    assert ec.decide(t, target=0.875)["rule"] == "B"
 
 
 def test_evaluate_pools_folds_per_seed_and_flags_by_cutoff():

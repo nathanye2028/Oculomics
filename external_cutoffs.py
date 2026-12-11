@@ -3,12 +3,15 @@
 external_cutoffs.py
 ===================
 REPORT 10.20, Step 1 (development, on the cross-validation's opened out-of-fold scores):
-rule A (DR only) against rule B (either finding) at validation target 0.875, the decision
-by the criterion written in 10.20 before this ran, and every run's frozen cutoff for the
-once-only Messidor-2 test.
+rule A (DR only) against rule B (either finding) at the plan's validation target, the
+decision by the criterion written in 10.20 before Step 1 first ran, and every run's frozen
+cutoff for the once-only Messidor-2 test.
 
-    python external_cutoffs.py --predictions exp_cv/predictions.csv --runs exp_cv_mixed \\
-        --root <mBRSET> --out exp_external/step1
+The target is 0.85 (``--target``), the author's choice of 11 December 2026. Step 1 first ran
+at the draft's 0.875 (exp_external/step1); the criterion picks rule A at either target.
+
+    python external_cutoffs.py --predictions exp_cv/predictions.csv --runs . \\
+        --root <mBRSET> --target 0.85 --out exp_external/step1_t085
 
 Rules (per patient; each eye's gradable photos averaged; the worse eye):
   A  score = eye-mean of p_dr_referable; cutoff at the Weibull position for validation
@@ -22,7 +25,7 @@ fold-pooled sensitivity and specificity.
 Check first: rule A must reproduce REPORT 10.19's published rows (0.85: 0.8542 / 0.9002 and
 0.8435 / 0.9038; 0.875: 0.8816 / 0.8517 and 0.8727 / 0.8557) to 5e-4, or nothing is decided.
 
-Decision (REPORT 10.20): adopt B if, at 0.875, its endpoint-2 mean sensitivity is higher
+Decision (REPORT 10.20): adopt B if, at the target, its endpoint-2 mean sensitivity is higher
 than A's and its endpoint-2 mean specificity is at most 0.010 lower; otherwise adopt A.
 """
 from __future__ import annotations
@@ -41,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cv_verdict import weibull_cutoff  # noqa: E402
 
 TARGETS = (0.85, 0.875)
-DECISION_TARGET = 0.875
+DECISION_TARGET = 0.85  # the author's choice, 11 December 2026 (the draft had 0.875)
 SPEC_MARGIN = 0.010
 PUBLISHED = {  # REPORT 10.19 / exp_cv/cv_verdict.csv: (endpoint, target) -> (sens, spec)
     (1, 0.85): (0.8542, 0.9002), (2, 0.85): (0.8435, 0.9038),
@@ -162,7 +165,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     src.add_argument("--root", help="mBRSET root")
     src.add_argument("--labels", help="a label CSV in the mBRSET schema")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--target", type=float, default=DECISION_TARGET,
+                    help=f"validation target for the decision and the frozen cutoffs (one of {TARGETS})")
     a = ap.parse_args(argv)
+    if not any(np.isclose(a.target, t) for t in TARGETS):
+        raise SystemExit(f"[fatal] --target must be one of {TARGETS}")
     if a.labels:
         labels = pd.read_csv(a.labels)
     else:
@@ -172,12 +179,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     pred = with_edema(pred, a.runs)
     table, per_seed, cuts = evaluate(pred, truths(labels))
     chk = check_reproduction(table)
-    dec = decide(table)
+    dec = decide(table, target=a.target)
     os.makedirs(a.out, exist_ok=True)
     table.to_csv(os.path.join(a.out, "step1_rates.csv"), index=False)
     per_seed.to_csv(os.path.join(a.out, "step1_per_seed.csv"), index=False)
     cuts.to_csv(os.path.join(a.out, "cutoffs_all.csv"), index=False)
-    chosen = cuts[(cuts["rule"] == dec["rule"]) & np.isclose(cuts["target"], DECISION_TARGET)]
+    chosen = cuts[(cuts["rule"] == dec["rule"]) & np.isclose(cuts["target"], a.target)]
     chosen.to_csv(os.path.join(a.out, "external_cutoffs.csv"), index=False)
     with open(os.path.join(a.out, "step1_decision.json"), "w") as f:
         json.dump({**dec, "reproduction": chk}, f, indent=2)
@@ -186,7 +193,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "REPORT 10.20 STEP 1 (development, on the cross-validation's out-of-fold scores)",
             f"check: rule A reproduces REPORT 10.19 (largest difference {chk['largest_difference']:.5f})", "",
             table.to_string(index=False, float_format=lambda v: f"{v:.4f}"), "",
-            f"decision: rule {dec['rule']} ({dec['criterion']}); endpoint 2 at {DECISION_TARGET}: "
+            f"decision: rule {dec['rule']} ({dec['criterion']}); endpoint 2 at {a.target}: "
             f"A {dec['A_endpoint2'][0]:.4f} / {dec['A_endpoint2'][1]:.4f}, "
             f"B {dec['B_endpoint2'][0]:.4f} / {dec['B_endpoint2'][1]:.4f}",
             f"frozen cutoffs: {a.out}/external_cutoffs.csv ({len(chosen)} runs)"])
