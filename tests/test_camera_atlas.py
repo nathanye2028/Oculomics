@@ -162,3 +162,22 @@ def test_guaranteed_recalibration_trades_specificity_for_sensitivity():
     assert r["tolerance"]["p_sens_ge_target"] > r["weibull"]["p_sens_ge_target"]
     assert r["tolerance"]["spec"] < r["weibull"]["spec"]
     assert r["tolerance"]["guaranteed"] == 1.0
+
+
+def test_site_protocol_certifies_a_good_camera_and_refuses_a_hopeless_one():
+    rng = np.random.default_rng(13)
+    y = np.array([0] * 2400 + [1] * 600)
+    good = np.r_[rng.normal(0, 1, 2400), rng.normal(4, 1, 600)]
+    bad = np.r_[rng.normal(0, 1, 2400), rng.normal(0.3, 1, 600)]
+    g = ca.site_protocol(y, good, 400, 0.9, 60, rng)
+    b = ca.site_protocol(y, bad, 400, 0.9, 60, rng)
+    assert g["certified"] > 0.9 and g["both_if_certified"] > 0.85 and g["used_guarantee"] == 1.0
+    assert b["certified"] < 0.1
+
+
+def test_site_protocol_uses_rate_when_the_sample_has_few_referable_patients():
+    rng = np.random.default_rng(14)
+    y = np.array([0] * 2950 + [1] * 50)
+    s = np.r_[rng.normal(0, 1, 2950), rng.normal(4, 1, 50)]
+    r = ca.site_protocol(y, s, 100, 0.95, 40, rng)
+    assert r["used_guarantee"] < 0.1

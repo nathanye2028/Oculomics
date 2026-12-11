@@ -471,6 +471,47 @@ def guaranteed_recalibration(y: np.ndarray, s: np.ndarray, n_pos: int, draws: in
             for m, v in res.items()]
 
 
+MIN_POS_FOR_GUARANTEE = 15
+CERTIFY_SPEC = 0.85
+
+
+def site_protocol(y: np.ndarray, s: np.ndarray, n: int, source_spec: float, draws: int,
+                  rng: np.random.Generator, target: float = 0.85, delta: float = 0.10) -> Dict[str, float]:
+    """The site-calibration protocol of the cross-camera report, as one fixed decision rule:
+      1. grade ``n`` patients drawn at random from the site;
+      2. with at least 15 referable among them, cutoff = ``tolerance_cutoff`` on those
+         (P(sensitivity >= target) >= 1 - delta); with fewer, ``rate`` with the sample's
+         referable rate;
+      3. certify the camera only if the sample's non-referable patients show specificity
+         >= 0.85 at that cutoff (0.025 above the 0.825 bar).
+    Judged on the site's other patients. Returns how often the site is certified and how
+    often a certified (or refused) site truly meets both targets."""
+    if len(y) < n + 30:
+        return {"budget": n, "draws": 0}
+    cert, both, se, sp, used_tol = [], [], [], [], 0
+    for _ in range(draws):
+        pick = rng.choice(len(y), n, replace=False)
+        rest = np.ones(len(y), bool)
+        rest[pick] = False
+        yp, sp_ = y[pick], s[pick]
+        if (yp == 1).sum() >= MIN_POS_FOR_GUARANTEE:
+            c, _ = tolerance_cutoff(sp_[yp == 1], target, delta)
+            used_tol += 1
+        else:
+            c = rate_cutoff(s, float(yp.mean()), target, source_spec)
+        neg = yp == 0
+        cert.append(bool(neg.any() and (sp_[neg] < c).mean() >= CERTIFY_SPEC))
+        a, b = sens_spec(y[rest], s[rest], c)
+        se.append(a); sp.append(b); both.append(a >= 0.85 and b >= 0.825)
+    cert, both = np.asarray(cert), np.asarray(both)
+    return {"budget": n, "draws": draws, "used_guarantee": used_tol / draws, "certified": float(cert.mean()),
+            "both_if_certified": float(both[cert].mean()) if cert.any() else float("nan"),
+            "both_if_refused": float(both[~cert].mean()) if (~cert).any() else float("nan"),
+            "sens_if_certified": float(np.mean(np.asarray(se)[cert])) if cert.any() else float("nan"),
+            "spec_if_certified": float(np.mean(np.asarray(sp)[cert])) if cert.any() else float("nan"),
+            "both_overall": float(both.mean())}
+
+
 def grading_budget(y: np.ndarray, s: np.ndarray, n: int, shipped: float, source_spec: float,
                    draws: int, rng: np.random.Generator, target: float = 0.85) -> List[dict]:
     """A new site grades ``n`` patients drawn at random from its own stream, then sets its
@@ -613,6 +654,37 @@ def cmd_budget(a) -> int:
 GUARANTEE_N = (15, 20, 30, 50, 100)
 
 
+def cmd_protocol(a) -> int:
+    """site_protocol for every run on every dataset."""
+    from cv_verdict import weibull_cutoff
+    rng = np.random.default_rng(20261214)
+    cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
+    spec_src = {}
+    for k, (yv, sv) in validation_patients(cvp).items():
+        c = weibull_cutoff(sv[yv == 1], 0.85)
+        spec_src[k] = float((sv[yv == 0] < c).mean())
+    rows = []
+    for d, runs in per_patient_sets(a).items():
+        for run, per in sorted(runs.items()):
+            y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
+            for n in (100, 200, 400, 800):
+                r = site_protocol(y, s, n, spec_src[run], a.draws, rng)
+                if r.get("draws"):
+                    rows.append({"dataset": d, "run": run, **r})
+    res = pd.DataFrame(rows)
+    os.makedirs(a.out, exist_ok=True)
+    res.to_csv(os.path.join(a.out, "protocol_runs.csv"), index=False)
+    sm = res.groupby(["dataset", "budget"]).mean(numeric_only=True).drop(columns=["draws"]).reset_index()
+    sm.to_csv(os.path.join(a.out, "protocol.csv"), index=False)
+    txt = ("SITE PROTOCOL (grade n random patients; >= 15 referable: sensitivity-guaranteed cutoff, else rate; "
+           f"certify if the sample's specificity >= {CERTIFY_SPEC}; judged on the site's other patients; mean over "
+           f"runs of {a.draws} draws)\n" + sm.round(3).to_string(index=False))
+    print(txt)
+    with open(os.path.join(a.out, "protocol.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 def cmd_guarantee(a) -> int:
     """guaranteed_recalibration for every run on every dataset."""
     rng = np.random.default_rng(20261213)
@@ -715,9 +787,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     q.add_argument("--target", type=float, default=0.85)
     q.add_argument("--delta", type=float, default=0.10)
     q.add_argument("--out", default="exp_atlas/guarantee")
+    o = sub.add_parser("protocol")
+    o.add_argument("--atlas", default="exp_atlas")
+    o.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    o.add_argument("--draws", type=int, default=200)
+    o.add_argument("--out", default="exp_atlas/protocol")
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
-            "guarantee": cmd_guarantee}[a.cmd](a)
+            "guarantee": cmd_guarantee, "protocol": cmd_protocol}[a.cmd](a)
 
 
 if __name__ == "__main__":
