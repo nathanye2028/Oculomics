@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""
+camera_atlas.py
+===============
+The frozen cross-validation models (REPORT 10.19: arm ``mixed``, MobileNetV4-Medium at
+512 px, 25 runs) on cameras they never trained on. Development evidence only: no
+pre-registered bar is judged here, and Messidor-2 (the once-only external test, REPORT
+10.20) is refused.
+
+    # GPU: every checkpoint on every photo of one dataset, one decode per photo
+    python camera_atlas.py score --dataset brset_nikon --checkpoints 'ck_cv_mixed/fold*/seed*.pt' \\
+        --out exp_atlas/brset_nikon
+    # CPU: the atlas over every scored dataset plus the two cameras the runs already scored
+    python camera_atlas.py analyze --atlas exp_atlas --cv-predictions exp_cv/predictions.csv \\
+        --runs exp_cv_mixed --out exp_atlas/atlas
+
+What ``score`` checks before it scores anything: the first fold's runs re-score
+``--check-photos`` of their own mBRSET test photos and must match the scores each run saved
+(``predictions_mixed.csv``) to 1e-5, so the atlas reads the models exactly as the
+cross-validation did.
+
+What ``analyze`` reports, per dataset (mean over runs, with the range):
+* AUROC of the per-patient score (eye-mean, worse eye; one-photo patients where a dataset
+  has no patient ids). Ranking, no cutoff.
+* Sensitivity and specificity at each run's shipped cutoffs (Weibull position for
+  validation sensitivity 0.85 and 0.875 on its mBRSET phone validation patients), the
+  same cutoffs as REPORT 10.19.
+* Oracle specificity: specificity at the highest cutoff that reaches sensitivity 0.85 on
+  the dataset itself (what a perfectly re-set cutoff would give; ranking quality at the
+  operating point).
+* Label-free re-thresholding on the dataset's own unlabelled scores
+  (``retinareach.label_free_threshold``: ``em`` and ``rate``, Platt reference fit on the
+  run's phone validation patients), and the prevalence EM estimated against the truth.
+* Score shift: the median logit of referable and non-referable patients.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+ONCE_ONLY = ("messidor2", "messidor")
+TARGETS = (0.85, 0.875)
+DATASETS = ("brset_nikon", "ddr", "aptos")
+
+
+# --------------------------------------------------------------------------- #
+# Dataset tables in the project's schema (file, patient, laterality, final_icdr,
+# final_edema, final_quality) and their image folders
+# --------------------------------------------------------------------------- #
+def _schema(files, icdr, edema=None, quality=None, patient=None, laterality=None) -> pd.DataFrame:
+    files = pd.Series(files, dtype=str).str.strip().to_numpy()
+    n = len(files)
+    icdr = pd.to_numeric(pd.Series(icdr), errors="coerce").to_numpy(dtype=float)
+    icdr = np.where(np.isin(icdr, [0, 1, 2, 3, 4]), icdr, np.nan)
+    return pd.DataFrame({
+        "file": files,
+        "patient": files if patient is None else pd.Series(patient).astype(str).to_numpy(),
+        "laterality": np.full(n, np.nan) if laterality is None else np.asarray(laterality),
+        "final_icdr": icdr,
+        "final_edema": np.full(n, np.nan) if edema is None else np.asarray(edema),
+        "final_quality": np.full(n, np.nan) if quality is None else np.asarray(quality)})
+
+
+def table_for(dataset: str, root: str) -> Tuple[pd.DataFrame, str]:
+    """(table, images_dir) for one atlas dataset."""
+    if dataset.lower() in ONCE_ONLY:
+        raise SystemExit("[fatal] Messidor-2 is the once-only external test (REPORT 10.20); "
+                         "the atlas never scores it")
+    if dataset == "brset_nikon":
+        from brset_dataset import load_any
+        src = load_any(root, "brset")
+        df = src["df"]
+        cam = df["camera"].astype(str)
+        canon_patients = set(df.loc[cam.str.contains("Canon", case=False), "patient"].astype(str))
+        nikon = df[cam.str.contains("NIKON", case=False)].copy()
+        both = nikon["patient"].astype(str).isin(canon_patients)
+        print(f"[info] BRSET Nikon: {len(nikon)} photos, {nikon['patient'].nunique()} patients; "
+              f"{int(both.sum())} photos of {nikon.loc[both, 'patient'].nunique()} patients who also "
+              f"have Canon photos are dropped (some Canon photos trained the runs)")
+        return nikon[~both].reset_index(drop=True), src["images_dir"]
+    if dataset == "ddr":
+        csv = os.path.join(root, "DR_grading.csv")
+        img = os.path.join(root, "DR_grading", "DR_grading")
+        t = pd.read_csv(csv)
+        df = _schema(t["id_code"], t["diagnosis"])
+        return df, img
+    if dataset == "aptos":
+        t = pd.read_csv(os.path.join(root, "train.csv"))
+        df = _schema(t["id_code"].astype(str) + ".png", t["diagnosis"])
+        return df, os.path.join(root, "train_images")
+    raise SystemExit(f"[fatal] unknown atlas dataset {dataset!r}; known: {DATASETS}")
+
+
+def run_name(ckpt: str) -> str:
+    m = re.search(r"fold(\d+)[/\\]seed(\d+)\.pt$", ckpt)
+    if not m:
+        raise SystemExit(f"[fatal] {ckpt}: expected .../fold<k>/seed<s>.pt")
+    return f"fold{m.group(1)}_seed{m.group(2)}"
+
+
+# --------------------------------------------------------------------------- #
+# score (GPU)
+# --------------------------------------------------------------------------- #
+def load_nets(paths: Sequence[str], dev):
+    import torch
+    from retinareach import build_from_checkpoint
+    nets, size, targets = [], None, None
+    for p in paths:
+        ck = torch.load(p, map_location="cpu", weights_only=False)
+        net = build_from_checkpoint(ck).to(dev).eval()
+        s = int(ck["config"].get("image_size", 512))
+        if size is not None and (s != size or list(net.targets) != targets):
+            raise SystemExit(f"[fatal] {p}: image size or targets differ from the other checkpoints")
+        size, targets = s, list(net.targets)
+        nets.append((run_name(p), net))
+    return nets, size, targets
+
+
+def score_frame(nets, df: pd.DataFrame, img_dir: str, size: int, targets: List[str], dev,
+                batch_size: int = 64, num_workers: int = 8) -> pd.DataFrame:
+    """Every net on every photo of ``df`` (one decode per photo): the photo table plus
+    ``p_<target>__<run>`` columns. The evaluation path is the trainers' own
+    (``MultiTargetDataset`` in val mode: FOV crop, resize, normalisation)."""
+    import torch
+    from torch.utils.data import DataLoader
+    from fundus_utils import seed_worker
+    from train_retinareach import MultiTargetDataset
+    ds = MultiTargetDataset(df, img_dir, targets, "val", size)
+    if len(ds) < len(df):
+        print(f"[warn] {len(df) - len(ds)} listed photos are not on disk and are skipped")
+    dl = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=num_workers,
+                    worker_init_fn=seed_worker, pin_memory=dev.type == "cuda")
+    outs: Dict[str, list] = {name: [] for name, _ in nets}
+    with torch.no_grad():
+        for i, b in enumerate(dl):
+            x = b["image"].to(dev, non_blocking=dev.type == "cuda")
+            for name, net in nets:
+                outs[name].append(torch.sigmoid(net(x)).float().cpu())
+            if i % 20 == 0:
+                print(f"  batch {i}/{len(dl)}", flush=True)
+    out = ds.df.reset_index(drop=True).copy()
+    for name, _ in nets:
+        p = torch.cat(outs[name]).numpy()
+        for j, t in enumerate(targets):
+            out[f"p_{t}__{name}"] = p[:, j]
+    return out
+
+
+def check_against_saved(nets, runs_dir: str, mbrset_root: str, size: int, targets, dev,
+                        n_photos: int, tol: float = 1e-5) -> float:
+    """Re-score the first ``n_photos`` mBRSET test photos of fold 0 with fold 0's nets and
+    compare with what each run saved. Returns the largest difference (raises above tol)."""
+    from brset_dataset import load_any
+    from metadata_model import load_table
+    from train_mbrset import splits_from_file
+    table = load_table(mbrset_root, "mbrset")[0]
+    img_dir = load_any(mbrset_root, "mbrset")["images_dir"]
+    fold0 = [(n, net) for n, net in nets if n.startswith("fold0_")]
+    if not fold0:
+        raise SystemExit("[fatal] the check needs fold 0's checkpoints")
+    split = splits_from_file(table, os.path.join(runs_dir, "fold0", "seed0", "split_handheld.csv"))
+    test = split["test"].head(n_photos)
+    sc = score_frame(fold0, test, img_dir, size, targets, dev, num_workers=4)
+    worst = 0.0
+    for name, _ in fold0:
+        seed = name.split("_seed")[1]
+        saved = pd.read_csv(os.path.join(runs_dir, "fold0", f"seed{seed}", "predictions_mixed.csv"),
+                            dtype={"file": str}).set_index("file")
+        for t in targets:
+            col = f"p_{t}"
+            if col not in saved.columns:
+                continue
+            m = saved[col].reindex(sc["file"].astype(str)).to_numpy(dtype=float)
+            d = float(np.nanmax(np.abs(m - sc[f"{col}__{name}"].to_numpy(dtype=float))))
+            worst = max(worst, d)
+    print(f"[check] {len(sc)} fold-0 mBRSET test photos x {len(fold0)} runs: largest |dp| vs the "
+          f"runs' saved scores {worst:.2e}")
+    if not worst <= tol:
+        raise SystemExit(f"[fatal] re-scoring differs from the saved scores by {worst:.2e} > {tol}: "
+                         f"the atlas would not read the models as the cross-validation did")
+    return worst
+
+
+def cmd_score(a) -> int:
+    import torch
+    from fundus_utils import seed_everything
+    from train_mbrset import pick_device
+    if a.dataset.lower() in ONCE_ONLY:
+        raise SystemExit("[fatal] Messidor-2 is the once-only external test (REPORT 10.20)")
+    seed_everything(0, deterministic=True)          # TF32 off, as every trainer scores
+    dev = pick_device() if a.device == "auto" else torch.device(a.device)
+    paths = sorted(glob.glob(a.checkpoints))
+    if not paths:
+        raise SystemExit(f"[fatal] no checkpoints match {a.checkpoints!r}")
+    nets, size, targets = load_nets(paths, dev)
+    print(f"[info] {len(nets)} checkpoints, {size} px, targets {targets}, device {dev}")
+    worst = check_against_saved(nets, a.runs, a.mbrset_root, size, targets, dev, a.check_photos)
+    df, img_dir = table_for(a.dataset, a.root)
+    sc = score_frame(nets, df, img_dir, size, targets, dev, a.batch_size, a.num_workers)
+    os.makedirs(a.out, exist_ok=True)
+    sc.to_csv(os.path.join(a.out, "scores.csv"), index=False)
+    with open(os.path.join(a.out, "provenance.json"), "w") as f:
+        json.dump({"dataset": a.dataset, "root": a.root, "images_dir": img_dir, "photos": int(len(sc)),
+                   "checkpoints": paths, "image_size": size, "targets": targets,
+                   "check_max_abs_diff": worst}, f, indent=2)
+    print(f"[done] {len(sc)} photos x {len(nets)} runs -> {a.out}/scores.csv")
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# analyze (CPU)
+# --------------------------------------------------------------------------- #
+def patients(photos: pd.DataFrame) -> pd.DataFrame:
+    """``patient_rule.patient_scores`` (eye-mean, worse eye) on a photo frame with
+    columns patient, eye, gradable, truth, p; only scorable patients kept."""
+    from patient_rule import patient_scores
+    per = patient_scores(photos, "eye_mean")
+    ok = per["gradable"].astype(bool) & per["truth"].notna() & per["score"].notna()
+    return per[ok]
+
+
+def photo_rows(table: pd.DataFrame, p: np.ndarray, target: str = "dr_referable") -> pd.DataFrame:
+    from metadata_model import target_vector
+    from patient_rule import photo_frame
+    return photo_frame(table, target_vector(table, target), p)
+
+
+def sens_spec(y: np.ndarray, s: np.ndarray, c: float) -> Tuple[float, float]:
+    f = s >= c
+    pos, neg = y == 1, y == 0
+    return (float(f[pos].mean()) if pos.any() else float("nan"),
+            float((~f[neg]).mean()) if neg.any() else float("nan"))
+
+
+def run_metrics(y_val: np.ndarray, s_val: np.ndarray, y: np.ndarray, s: np.ndarray) -> Dict[str, float]:
+    """One run on one dataset: the run's phone-validation cutoffs and label-free
+    thresholds applied to the dataset's per-patient scores ``s`` with truth ``y``."""
+    from cv_verdict import weibull_cutoff
+    from metadata_model import _auc
+    from patient_rule import threshold_at_sensitivity
+    from retinareach import fit_threshold_reference, label_free_threshold, _logit_np
+    r: Dict[str, float] = {"patients": int(len(y)), "positives": int((y == 1).sum()),
+                           "prevalence": float((y == 1).mean()) if len(y) else float("nan"),
+                           "auroc": float(_auc(y, s)) if 0 < (y == 1).sum() < len(y) else float("nan")}
+    cuts = {t: weibull_cutoff(s_val[y_val == 1], t) for t in TARGETS}
+    for t, c in cuts.items():
+        r[f"cutoff_{t}"] = c
+        r[f"sens_{t}"], r[f"spec_{t}"] = sens_spec(y, s, c)
+        r[f"referred_{t}"] = float((s >= c).mean())
+    if (y == 1).any() and (y == 0).any():
+        oc = threshold_at_sensitivity(y.astype(int), s, 0.85)
+        r["oracle_spec_0.85"] = float((s[y == 0] < oc).mean())
+        r["oracle_cutoff_0.85"] = float(oc)
+    ref = fit_threshold_reference(s_val, y_val, cuts[0.85], 0.85)
+    for m in ("em", "rate"):
+        try:
+            c, info = label_free_threshold(s, ref, m)
+        except ValueError as e:                  # e.g. a degenerate reference
+            r[f"note_{m}"] = str(e)
+            continue
+        r[f"sens_{m}"], r[f"spec_{m}"] = sens_spec(y, s, c)
+        r[f"est_prev_{m}"] = float(info.get("est_prev", float("nan")))
+    lg = _logit_np(s)
+    r["median_logit_pos"] = float(np.median(lg[y == 1])) if (y == 1).any() else float("nan")
+    r["median_logit_neg"] = float(np.median(lg[y == 0])) if (y == 0).any() else float("nan")
+    return r
+
+
+def validation_patients(cvp: pd.DataFrame) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+    """Each run's mBRSET phone validation patients (truth, score), as cv_verdict reads them."""
+    out = {}
+    for run, g in cvp[cvp["part"] == "val"].groupby("run"):
+        per = patients(g[["patient", "eye", "gradable", "truth", "p"]].assign(patient=g["patient"].astype(str)))
+        out[run_key(run)] = (per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float))
+    return out
+
+
+def run_key(run: str) -> str:
+    m = re.search(r"fold(\d+)[/\\]seed(\d+)", run)
+    return f"fold{m.group(1)}_seed{m.group(2)}" if m else run
+
+
+def summarise(rows: pd.DataFrame) -> pd.DataFrame:
+    """Mean over runs with min and max, per dataset."""
+    num = rows.select_dtypes("number").columns.drop(["fold", "seed"], errors="ignore")
+    g = rows.groupby("dataset", sort=False)[list(num)]
+    mean, lo, hi = g.mean(), g.min(), g.max()
+    out = mean.copy()
+    for c in num:
+        out[c + "_min"], out[c + "_max"] = lo[c], hi[c]
+    out["runs"] = rows.groupby("dataset", sort=False).size()
+    return out
+
+
+def cv_pooled_check(cvp: pd.DataFrame, val: Dict) -> Dict[str, float]:
+    """REPORT 10.19's primary numbers recomputed from the pooled predictions: mean over
+    seeds of the fold-pooled sensitivity and specificity at validation target 0.85."""
+    from cv_verdict import weibull_cutoff
+    sens, spec = [], []
+    test = cvp[cvp["part"] == "test"]
+    for seed, gs in test.groupby("seed"):
+        ys, fs = [], []
+        for run, g in gs.groupby("run"):
+            per = patients(g[["patient", "eye", "gradable", "truth", "p"]].assign(patient=g["patient"].astype(str)))
+            yv, sv = val[run_key(run)]
+            c = weibull_cutoff(sv[yv == 1], 0.85)
+            ys.append(per["truth"].to_numpy(dtype=int))
+            fs.append(per["score"].to_numpy(dtype=float) >= c)
+        y, f = np.concatenate(ys), np.concatenate(fs)
+        sens.append(f[y == 1].mean())
+        spec.append((~f[y == 0]).mean())
+    return {"sensitivity": float(np.mean(sens)), "specificity": float(np.mean(spec))}
+
+
+def cmd_analyze(a) -> int:
+    from metadata_model import load_table
+    cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
+    val = validation_patients(cvp)
+    chk = cv_pooled_check(cvp, val)
+    print(f"[check] REPORT 10.19 primary recomputed: sensitivity {chk['sensitivity']:.4f}, "
+          f"specificity {chk['specificity']:.4f} (published 0.8542 / 0.9002)")
+    if abs(chk["sensitivity"] - 0.8542) > 5e-4 or abs(chk["specificity"] - 0.9002) > 5e-4:
+        raise SystemExit("[fatal] the atlas does not reproduce REPORT 10.19's primary result")
+    rows: List[dict] = []
+
+    def add(dataset: str, key: str, per: pd.DataFrame):
+        yv, sv = val[key]
+        r = run_metrics(yv, sv, per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float))
+        fold, seed = re.match(r"fold(\d+)_seed(\d+)", key).groups()
+        rows.append({"dataset": dataset, "run": key, "fold": int(fold), "seed": int(seed), **r})
+
+    # phone (mBRSET): each run on its own fold's test patients (out of fold)
+    for run, g in cvp[cvp["part"] == "test"].groupby("run"):
+        add("mbrset_phone (in-domain, out of fold)", run_key(run),
+            patients(g[["patient", "eye", "gradable", "truth", "p"]]))
+    # tabletop Canon: each run's held-out BRSET Canon test photos (predictions_home_mixed.csv)
+    if a.brset_root:
+        bt = load_table(a.brset_root, "brset")[0].assign(file=lambda d: d["file"].astype(str))
+        for f in sorted(glob.glob(os.path.join(a.runs, "fold*", "seed*", "predictions_home_mixed.csv"))):
+            h = pd.read_csv(f, dtype={"file": str})
+            t = bt.set_index("file").reindex(h["file"]).reset_index()
+            add("brset_canon (trained camera, held-out patients)", run_key(f),
+                patients(photo_rows(t, h["p_dr_referable"].to_numpy(dtype=float))))
+    # atlas datasets scored by ``score``
+    for d in DATASETS:
+        f = os.path.join(a.atlas, d, "scores.csv")
+        if not os.path.isfile(f):
+            print(f"[warn] {f} missing: {d} not in the atlas")
+            continue
+        sc = pd.read_csv(f, dtype={"file": str, "patient": str})
+        for col in [c for c in sc.columns if c.startswith("p_dr_referable__")]:
+            add(d, col.split("__", 1)[1], patients(photo_rows(sc, sc[col].to_numpy(dtype=float))))
+    res = pd.DataFrame(rows)
+    os.makedirs(a.out, exist_ok=True)
+    res.to_csv(os.path.join(a.out, "atlas_runs.csv"), index=False)
+    summ = summarise(res)
+    summ.to_csv(os.path.join(a.out, "atlas_summary.csv"))
+    cols = ["patients", "positives", "prevalence", "auroc", "sens_0.85", "spec_0.85", "sens_0.875",
+            "spec_0.875", "oracle_spec_0.85", "sens_em", "spec_em", "est_prev_em", "sens_rate",
+            "spec_rate", "median_logit_pos", "median_logit_neg"]
+    lines = ["CAMERA ATLAS (development evidence; no bar judged). Mean over runs; per-patient eye-mean "
+             "score; cutoffs placed on each run's mBRSET phone validation patients.",
+             f"REPORT 10.19 primary reproduced: {chk['sensitivity']:.4f} / {chk['specificity']:.4f}", ""]
+    with pd.option_context("display.width", 250, "display.max_columns", 50):
+        lines.append(summ[[c for c in cols if c in summ.columns]].round(3).T.to_string())
+    txt = "\n".join(lines)
+    print(txt)
+    with open(os.path.join(a.out, "atlas_summary.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="Frozen cross-validation models on unseen cameras.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("score")
+    s.add_argument("--dataset", required=True)
+    s.add_argument("--root", required=True)
+    s.add_argument("--checkpoints", default="ck_cv_mixed/fold*/seed*.pt")
+    s.add_argument("--runs", default="exp_cv_mixed")
+    s.add_argument("--mbrset-root", required=True)
+    s.add_argument("--check-photos", type=int, default=64)
+    s.add_argument("--batch-size", type=int, default=64)
+    s.add_argument("--num-workers", type=int, default=8)
+    s.add_argument("--device", default="auto")
+    s.add_argument("--out", required=True)
+    z = sub.add_parser("analyze")
+    z.add_argument("--atlas", default="exp_atlas")
+    z.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    z.add_argument("--runs", default="exp_cv_mixed")
+    z.add_argument("--brset-root", default=None)
+    z.add_argument("--out", default="exp_atlas/atlas")
+    a = ap.parse_args(argv)
+    return cmd_score(a) if a.cmd == "score" else cmd_analyze(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

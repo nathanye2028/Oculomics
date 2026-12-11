@@ -1,0 +1,84 @@
+"""camera_atlas.py: tables, the refusal of Messidor-2, and the per-run metrics."""
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import camera_atlas as ca  # noqa: E402
+from cv_verdict import weibull_cutoff  # noqa: E402
+
+
+def test_schema_keeps_only_icdr_grades():
+    df = ca._schema(["a.jpg", "b.jpg", "c.jpg", "d.jpg"], [0, 4, 5, "x"])
+    assert df["final_icdr"].tolist()[:2] == [0.0, 4.0]
+    assert np.isnan(df["final_icdr"].iloc[2]) and np.isnan(df["final_icdr"].iloc[3])
+    assert (df["patient"] == df["file"]).all()          # one-photo patients by default
+
+
+@pytest.mark.parametrize("name", ["messidor2", "Messidor2", "messidor"])
+def test_messidor_is_refused(name):
+    with pytest.raises(SystemExit):
+        ca.table_for(name, "/nonexistent")
+
+
+def test_run_name():
+    assert ca.run_name("ck_cv_mixed/fold3/seed4.pt") == "fold3_seed4"
+    assert ca.run_key("exp_cv_mixed/fold0/seed2") == "fold0_seed2"
+    with pytest.raises(SystemExit):
+        ca.run_name("ck/other.pt")
+
+
+def test_patients_eye_mean_and_worse_eye():
+    ph = pd.DataFrame({"patient": ["1", "1", "1", "2"], "eye": ["L", "L", "R", "L"],
+                       "gradable": [True, True, True, False], "truth": [0, 1, 0, 1],
+                       "p": [0.2, 0.4, 0.1, 0.9]})
+    per = ca.patients(ph)
+    assert list(per.index) == ["1"]                      # patient 2 has no gradable photo
+    assert per.loc["1", "score"] == pytest.approx(0.3)   # left eye mean 0.3 > right 0.1
+    assert per.loc["1", "truth"] == 1
+
+
+def _synthetic(n, prev, shift, rng):
+    y = (rng.random(n) < prev).astype(int)
+    s = 1 / (1 + np.exp(-(rng.normal(0, 1, n) + shift * y - 1.5)))
+    return y, s
+
+
+def test_run_metrics_cutoffs_are_cv_verdicts():
+    rng = np.random.default_rng(0)
+    yv, sv = _synthetic(130, 0.23, 3.0, rng)
+    y, s = _synthetic(800, 0.3, 3.0, rng)
+    r = ca.run_metrics(yv, sv, y, s)
+    for t in ca.TARGETS:
+        assert r[f"cutoff_{t}"] == pytest.approx(weibull_cutoff(sv[yv == 1], t))
+        assert r[f"sens_{t}"] == pytest.approx(((s >= r[f"cutoff_{t}"]) & (y == 1)).sum() / (y == 1).sum())
+    assert 0.9 < r["auroc"] <= 1.0
+    assert r["oracle_cutoff_0.85"] == r["oracle_cutoff_0.85"]
+    assert 0 <= r["est_prev_em"] <= 1 and 0 <= r["spec_rate"] <= 1
+
+
+def test_run_metrics_perfect_ranking():
+    yv = np.array([0] * 100 + [1] * 30)
+    sv = np.r_[np.linspace(0.01, 0.4, 100), np.linspace(0.6, 0.99, 30)]
+    y = np.array([0] * 50 + [1] * 50)
+    s = np.r_[np.linspace(0.01, 0.4, 50), np.linspace(0.6, 0.99, 50)]
+    r = ca.run_metrics(yv, sv, y, s)
+    assert r["auroc"] == pytest.approx(1.0)
+    assert r["oracle_spec_0.85"] == pytest.approx(1.0)
+    assert r["spec_0.85"] == pytest.approx(1.0)
+
+
+def test_shifted_camera_moves_the_frozen_cutoff_but_not_the_oracle():
+    """A camera that lowers every score keeps the ranking (oracle) but loses
+    sensitivity at the frozen cutoff: the two failure modes the atlas separates."""
+    rng = np.random.default_rng(1)
+    yv, sv = _synthetic(130, 0.23, 3.0, rng)
+    y, s = _synthetic(2000, 0.3, 3.0, rng)
+    shifted = 1 / (1 + np.exp(-(np.log(s / (1 - s)) - 2.0)))
+    a, b = ca.run_metrics(yv, sv, y, s), ca.run_metrics(yv, sv, y, shifted)
+    assert b["auroc"] == pytest.approx(a["auroc"])
+    assert b["oracle_spec_0.85"] == pytest.approx(a["oracle_spec_0.85"])
+    assert b["sens_0.85"] < a["sens_0.85"] - 0.2
