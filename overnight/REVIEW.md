@@ -33,3 +33,31 @@ Weaknesses found, each fixed in v2 unless marked otherwise.
    photos. Fix: either inspect the top-scoring grade-0 Nikon photos or downgrade the wording. [Partly
    TODO: photo inspection needs images pulled to the Mac.]
 10. **Length and order:** sections 3.5 and 4 repeat each other; §5 items are uneven. Fix in v2/v3.
+
+## Review of draft v2 (about 04:15 UTC)
+
+Fixed from review 1: the tabletop inference (now "direction not predictable from camera type"); summary
+at the top; numbers in the protocol; mixed units labelled; each historical bullet names its model;
+IDx-DR citation verified against the paper (PMC6550188); APTOS and DDR provenance verified against the
+GDRBench README (DDR's camera and hospital counts still [VERIFY], from a secondary review).
+
+New weaknesses:
+
+1. **§4.3 is still a TODO.** The guarantee job has finished: fill it, with the key reading that the
+   guarantee is cheap where the ranking has headroom (APTOS, Nikon) and very expensive where it does not
+   (DDR, the phone itself).
+2. **The Nikon false-positive explanation is still a TODO.** Now answered from BRSET's own labels: the
+   Nikon grade-0 photos are almost all from people without diabetes (5,266 of 5,287), and the flagged ones
+   are mostly other retinal disease (vascular occlusion 56 %, haemorrhage 50 % flagged; 57 % of the 150
+   most-flagged have another finding). This changes the reading of Nikon's specificity: part of it is an
+   off-label population, and part is referral of eyes that need referral anyway.
+3. **§6.1's protocol is not a decision rule yet.** Make it one, driven by the simulations: rate at
+   low-prevalence sites; the guaranteed cutoff once 50 referable patients are graded; and use the
+   graded non-referable patients to check whether the camera can meet both targets at all.
+4. **§7 (Step 1) interrupts the flow** between recommendations and the Messidor-2 section; fold it into §8.
+5. **§8 lacks the Nikon rule comparison** run tonight: rule B adds no sensitivity on Nikon (0.959 vs 0.956
+   on IDx-DR's definition) and costs 0.014 specificity; 0.875 drops Nikon runs meeting both from 20 to 16.
+6. **§5.6 quality:** add AutoMorph's per-camera pass rates (Canon 10,077 of 10,586 photos, 95 %; phone
+   2,512 of 5,163, 49 %).
+7. **The summary is too long** (five dense bullets). Tighten.
+8. **Still open:** the mixed + Nikon training result (jobs running, about 06:00-06:30 UTC).
