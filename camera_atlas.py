@@ -854,13 +854,33 @@ SEQUENTIAL_CONFIGS = (
 )
 
 
+def pooled_phone_sets(cvp: pd.DataFrame) -> Dict[str, pd.DataFrame]:
+    """seed -> every mBRSET patient once (1,291), each scored by the run that held it out: the
+    five folds' test patients of one seed, rule A computed within each run, stacked. A phone
+    site of the whole cohort, at the price of five models' score scales mixed in one pool."""
+    out: Dict[str, list] = {}
+    for run, g in cvp[cvp["part"] == "test"].groupby("run"):
+        seed = run_key(run).split("_", 1)[1]
+        out.setdefault(seed, []).append(patients(g[["patient", "eye", "gradable", "truth", "p"]]))
+    pooled = {}
+    for seed, parts in out.items():
+        per = pd.concat(parts)
+        if per.index.duplicated().any():
+            raise SystemExit(f"[fatal] {seed}: a patient is a test patient of two folds")
+        pooled[seed] = per
+    return pooled
+
+
 def cmd_sequential(a) -> int:
     """``site_calibrate.simulate_plan`` for every configuration, run and dataset (a configuration
-    is skipped where the pool is smaller than its last look plus 30)."""
+    is skipped where the pool is smaller than its last look plus 30). ``--phone-pooled`` runs
+    the phone site of ``pooled_phone_sets`` alone instead."""
     from site_calibrate import simulate_plan
     rng = np.random.default_rng(20261215)
     rows = []
-    for d, runs in per_patient_sets(a).items():
+    sets = ({"mbrset_phone_pooled": pooled_phone_sets(pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str}))}
+            if getattr(a, "phone_pooled", False) else per_patient_sets(a))
+    for d, runs in sets.items():
         for run, per in sorted(runs.items()):
             y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
             for name, plan, split in SEQUENTIAL_CONFIGS:
@@ -1092,6 +1112,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sq.add_argument("--atlas", default="exp_atlas")
     sq.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     sq.add_argument("--draws", type=int, default=200)
+    sq.add_argument("--phone-pooled", action="store_true",
+                    help="only the phone, every patient once per seed (pooled out-of-fold test patients)")
     sq.add_argument("--out", default="exp_atlas/sequential")
     k = sub.add_parser("collect")
     k.add_argument("--runs", required=True)

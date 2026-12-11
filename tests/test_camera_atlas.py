@@ -245,3 +245,20 @@ def test_gating_rows_separates_the_arms():
     assert rows["every photo"]["spec"] == 0.5                                             # c flagged at 0.8
     assert rows["every, paired"]["patients"] == 2 and rows["every, paired"]["spec"] == 1.0
     assert rows["photos, truth 0"]["ungradable"] == 1 and rows["photos, truth 0"]["p_ungradable"] == 0.8
+
+
+def test_pooled_phone_sets_stack_the_folds_per_seed():
+    rows = []
+    for k in range(2):
+        for s in range(2):
+            for i in range(3):
+                pid = f"p{k}{i}"                                   # fold k's test patients
+                rows.append({"run": f"exp_cv_mixed/fold{k}/seed{s}", "part": "test", "patient": pid, "eye": "L",
+                             "gradable": True, "truth": float(i == 0), "p": 0.1 * (i + 1) + s})
+    cvp = pd.DataFrame(rows)
+    pooled = ca.pooled_phone_sets(cvp)
+    assert sorted(pooled) == ["seed0", "seed1"] and len(pooled["seed0"]) == 6
+    assert pooled["seed1"].loc["p02", "score"] == pytest.approx(1.3)
+    bad = pd.concat([cvp, cvp.assign(run=cvp["run"].str.replace("fold1", "fold2"))])
+    with pytest.raises(SystemExit):
+        ca.pooled_phone_sets(bad)

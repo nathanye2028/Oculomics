@@ -3132,4 +3132,9 @@ draws per run, the 25 runs, every atlas dataset; judged on the patients not grad
 Reported, not judged: how often sites are certified, certified while failing (mean and worst run), refused
 as not certifiable, and how many patients they grade. Questions: how far the naive rerun raises false
 certification above the planned version, and what the three-look plan costs or saves against a fixed 800.
+Added the same evening, also before it ran: a phone site of the whole cohort (`--phone-pooled`): for each
+seed, the five folds' test patients stacked (1,291 patients, each scored by the run that held it out), all
+nine configurations, 1,000 draws per seed. It mixes five models' score scales in one pool, which can only
+blur the ranking. It answers last night's open point, that a 257-patient phone site was too small to judge
+the protocol.
 Results to follow.
