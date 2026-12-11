@@ -127,7 +127,7 @@ def load_nets(paths: Sequence[str], dev):
 
 
 def score_frame(nets, df: pd.DataFrame, img_dir: str, size: int, targets: List[str], dev,
-                batch_size: int = 64, num_workers: int = 8) -> pd.DataFrame:
+                batch_size: int = 64, num_workers: int = 8, tta: bool = False) -> pd.DataFrame:
     """Every net on every photo of ``df`` (one decode per photo): the photo table plus
     ``p_<target>__<run>`` columns. The evaluation path is the trainers' own
     (``MultiTargetDataset`` in val mode: FOV crop, resize, normalisation)."""
@@ -144,8 +144,9 @@ def score_frame(nets, df: pd.DataFrame, img_dir: str, size: int, targets: List[s
     with torch.no_grad():
         for i, b in enumerate(dl):
             x = b["image"].to(dev, non_blocking=dev.type == "cuda")
+            views = [x, x.flip(3), x.flip(2), x.flip(2).flip(3)] if tta else [x]   # the training flips
             for name, net in nets:
-                outs[name].append(torch.sigmoid(net(x)).float().cpu())
+                outs[name].append(torch.stack([torch.sigmoid(net(v)) for v in views]).mean(0).float().cpu())
             if i % 20 == 0:
                 print(f"  batch {i}/{len(dl)}", flush=True)
     out = ds.df.reset_index(drop=True).copy()
@@ -191,6 +192,42 @@ def check_against_saved(nets, runs_dir: str, mbrset_root: str, size: int, target
     return worst
 
 
+def cmd_score_phone(a) -> int:
+    """Every fold's five nets on the fold's own mBRSET validation and test photos, in the layout
+    of exp_cv/predictions.csv; with --tta the cutoffs downstream are re-placed on the
+    augmented validation scores, as a device using TTA would ship them."""
+    import torch
+    from brset_dataset import load_any
+    from fundus_utils import seed_everything
+    from metadata_model import load_table, target_vector
+    from patient_rule import photo_frame
+    from train_mbrset import pick_device, splits_from_file
+    seed_everything(0, deterministic=True)
+    dev = pick_device() if a.device == "auto" else torch.device(a.device)
+    nets, size, targets = load_nets(sorted(glob.glob(a.checkpoints)), dev)
+    table = load_table(a.mbrset_root, "mbrset")[0]
+    img_dir = load_any(a.mbrset_root, "mbrset")["images_dir"]
+    rows = []
+    for k in sorted({int(re.match(r"fold(\d+)_", n).group(1)) for n, _ in nets}):
+        fold_nets = [(n, net) for n, net in nets if n.startswith(f"fold{k}_")]
+        split = splits_from_file(table, os.path.join(a.runs, f"fold{k}", "seed0", "split_handheld.csv"))
+        for part in ("val", "test"):
+            sc = score_frame(fold_nets, split[part], img_dir, size, targets, dev, a.batch_size, a.num_workers, tta=a.tta)
+            for name, _ in fold_nets:
+                seed = int(name.split("_seed")[1])
+                fr = photo_frame(sc, target_vector(sc, "dr_referable"), sc[f"p_dr_referable__{name}"].to_numpy(dtype=float))
+                for col, v in (("part", part), ("seed", seed), ("arm", "mixed"),
+                               ("run", os.path.join(a.runs, f"fold{k}", f"seed{seed}"))):
+                    fr.insert(0, col, v)
+                rows.append(fr)
+        print(f"[info] fold {k} scored (tta={a.tta})", flush=True)
+    out = pd.concat(rows, ignore_index=True)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    out.to_csv(a.out, index=False)
+    print(f"[done] {len(out)} photo rows -> {a.out}")
+    return 0
+
+
 def cmd_score(a) -> int:
     import torch
     from fundus_utils import seed_everything
@@ -206,13 +243,13 @@ def cmd_score(a) -> int:
     print(f"[info] {len(nets)} checkpoints, {size} px, targets {targets}, device {dev}")
     worst = check_against_saved(nets, a.runs, a.mbrset_root, size, targets, dev, a.check_photos)
     df, img_dir = table_for(a.dataset, a.root)
-    sc = score_frame(nets, df, img_dir, size, targets, dev, a.batch_size, a.num_workers)
+    sc = score_frame(nets, df, img_dir, size, targets, dev, a.batch_size, a.num_workers, tta=a.tta)
     os.makedirs(a.out, exist_ok=True)
     sc.to_csv(os.path.join(a.out, "scores.csv"), index=False)
     with open(os.path.join(a.out, "provenance.json"), "w") as f:
         json.dump({"dataset": a.dataset, "root": a.root, "images_dir": img_dir, "photos": int(len(sc)),
                    "checkpoints": paths, "image_size": size, "targets": targets,
-                   "check_max_abs_diff": worst}, f, indent=2)
+                   "check_max_abs_diff": worst, "tta": bool(a.tta)}, f, indent=2)
     print(f"[done] {len(sc)} photos x {len(nets)} runs -> {a.out}/scores.csv")
     return 0
 
@@ -893,7 +930,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     s.add_argument("--batch-size", type=int, default=64)
     s.add_argument("--num-workers", type=int, default=8)
     s.add_argument("--device", default="auto")
+    s.add_argument("--tta", action="store_true", help="average over the training flips")
     s.add_argument("--out", required=True)
+    sp = sub.add_parser("score-phone")
+    sp.add_argument("--checkpoints", default="ck_cv_mixed/fold*/seed*.pt")
+    sp.add_argument("--runs", default="exp_cv_mixed")
+    sp.add_argument("--mbrset-root", required=True)
+    sp.add_argument("--batch-size", type=int, default=64)
+    sp.add_argument("--num-workers", type=int, default=8)
+    sp.add_argument("--device", default="auto")
+    sp.add_argument("--tta", action="store_true")
+    sp.add_argument("--out", required=True)
     z = sub.add_parser("analyze")
     z.add_argument("--atlas", default="exp_atlas")
     z.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
@@ -938,7 +985,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
             "guarantee": cmd_guarantee, "protocol": cmd_protocol, "compare": cmd_compare,
-            "collect": cmd_collect}[a.cmd](a)
+            "collect": cmd_collect, "score-phone": cmd_score_phone}[a.cmd](a)
 
 
 if __name__ == "__main__":
