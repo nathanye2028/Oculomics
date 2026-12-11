@@ -181,3 +181,13 @@ def test_site_protocol_uses_rate_when_the_sample_has_few_referable_patients():
     s = np.r_[rng.normal(0, 1, 2950), rng.normal(4, 1, 50)]
     r = ca.site_protocol(y, s, 100, 0.95, 40, rng)
     assert r["used_guarantee"] < 0.1
+
+
+def test_compare_arms_pairs_by_fold_and_seed():
+    base = pd.DataFrame({"dataset": ["ddr", "ddr", "ddr"], "fold": [0, 0, 1], "seed": [0, 1, 0],
+                         "auroc": [0.90, 0.92, 0.5], "sens_0.85": [0.7, 0.72, 0.1]})
+    new = pd.DataFrame({"dataset": ["ddr", "ddr"], "fold": [0, 0], "seed": [0, 1],
+                        "auroc": [0.93, 0.91], "sens_0.85": [0.8, 0.78]})
+    r = ca.compare_arms(base, new).set_index("metric")
+    assert r.loc["auroc", "runs"] == 2 and r.loc["auroc", "new_higher"] == 1
+    assert r.loc["sens_0.85", "delta"] == pytest.approx(0.08)

@@ -340,11 +340,15 @@ def cmd_analyze(a) -> int:
     from metadata_model import load_table
     cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
     val = validation_patients(cvp)
-    chk = cv_pooled_check(cvp, val)
-    print(f"[check] REPORT 10.19 primary recomputed: sensitivity {chk['sensitivity']:.4f}, "
-          f"specificity {chk['specificity']:.4f} (published 0.8542 / 0.9002)")
-    if abs(chk["sensitivity"] - 0.8542) > 5e-4 or abs(chk["specificity"] - 0.9002) > 5e-4:
-        raise SystemExit("[fatal] the atlas does not reproduce REPORT 10.19's primary result")
+    if a.skip_check:          # another arm (e.g. mixed+Nikon): REPORT 10.19's numbers do not apply
+        chk = {"sensitivity": float("nan"), "specificity": float("nan")}
+        print("[check] skipped: --skip-check (not the REPORT 10.19 runs)")
+    else:
+        chk = cv_pooled_check(cvp, val)
+        print(f"[check] REPORT 10.19 primary recomputed: sensitivity {chk['sensitivity']:.4f}, "
+              f"specificity {chk['specificity']:.4f} (published 0.8542 / 0.9002)")
+        if abs(chk["sensitivity"] - 0.8542) > 5e-4 or abs(chk["specificity"] - 0.9002) > 5e-4:
+            raise SystemExit("[fatal] the atlas does not reproduce REPORT 10.19's primary result")
     rows: List[dict] = []
 
     def add(dataset: str, key: str, per: pd.DataFrame):
@@ -710,6 +714,47 @@ def cmd_guarantee(a) -> int:
     return 0
 
 
+COMPARE_COLS = ("auroc", "oracle_spec_0.85", "sens_0.85", "spec_0.85", "sens_em", "spec_em")
+
+
+def compare_arms(base: pd.DataFrame, new: pd.DataFrame, folds: Sequence[int] = (0,)) -> pd.DataFrame:
+    """Paired by run (same fold and seed): new arm minus base arm, per dataset and metric, with
+    the number of runs where the new arm is higher. Datasets in both tables only."""
+    b = base[base["fold"].isin(folds)].copy()
+    n = new[new["fold"].isin(folds)].copy()
+    norm = lambda d: d.split(" (")[0]
+    b["ds"], n["ds"] = b["dataset"].map(norm), n["dataset"].map(norm)
+    m = b.merge(n, on=["ds", "fold", "seed"], suffixes=("_base", "_new"))
+    rows = []
+    for ds, g in m.groupby("ds", sort=False):
+        for c in COMPARE_COLS:
+            if f"{c}_base" not in g or f"{c}_new" not in g:
+                continue
+            d = g[f"{c}_new"] - g[f"{c}_base"]
+            rows.append({"dataset": ds, "metric": c, "runs": int(d.notna().sum()),
+                         "base": float(g[f"{c}_base"].mean()), "new": float(g[f"{c}_new"].mean()),
+                         "delta": float(d.mean()), "new_higher": int((d > 0).sum())})
+    return pd.DataFrame(rows)
+
+
+def cmd_compare(a) -> int:
+    base, new = pd.read_csv(a.base), pd.read_csv(a.new)
+    res = compare_arms(base, new, tuple(a.folds))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    res.to_csv(a.out, index=False)
+    spread = {}
+    for name, t in (("base", base[base["fold"].isin(a.folds)]), ("new", new[new["fold"].isin(a.folds)])):
+        per_ds = t.groupby("dataset")["sens_0.85"].mean()
+        spread[name] = (float(per_ds.min()), float(per_ds.max()))
+    txt = (f"ARM COMPARISON (paired by fold and seed; folds {list(a.folds)})\n" + res.round(4).to_string(index=False)
+           + f"\nshipped-cutoff sensitivity across datasets: base {spread['base'][0]:.3f}-{spread['base'][1]:.3f}, "
+             f"new {spread['new'][0]:.3f}-{spread['new'][1]:.3f}")
+    print(txt)
+    with open(os.path.splitext(a.out)[0] + ".txt", "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 def cmd_extras(a) -> int:
     rng = np.random.default_rng(20261211)
     os.makedirs(a.out, exist_ok=True)
@@ -768,6 +813,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     z.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     z.add_argument("--runs", default="exp_cv_mixed")
     z.add_argument("--brset-root", default=None)
+    z.add_argument("--skip-check", action="store_true",
+                   help="not the REPORT 10.19 runs: skip reproducing their primary result")
     z.add_argument("--out", default="exp_atlas/atlas")
     e = sub.add_parser("extras")
     e.add_argument("--atlas", default="exp_atlas")
@@ -792,9 +839,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     o.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     o.add_argument("--draws", type=int, default=200)
     o.add_argument("--out", default="exp_atlas/protocol")
+    c = sub.add_parser("compare")
+    c.add_argument("--base", required=True, help="atlas_runs.csv of the reference arm")
+    c.add_argument("--new", required=True, help="atlas_runs.csv of the new arm")
+    c.add_argument("--folds", type=int, nargs="+", default=[0])
+    c.add_argument("--out", default="exp_atlas/compare/compare.csv")
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
-            "guarantee": cmd_guarantee, "protocol": cmd_protocol}[a.cmd](a)
+            "guarantee": cmd_guarantee, "protocol": cmd_protocol, "compare": cmd_compare}[a.cmd](a)
 
 
 if __name__ == "__main__":
