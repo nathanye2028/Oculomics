@@ -134,3 +134,31 @@ def test_grading_budget_falls_back_to_the_shipped_cutoff_without_referable_patie
     s = rng.random(1000)
     w = [r for r in ca.grading_budget(y, s, 50, 0.5, 0.9, 50, rng) if r["method"] == "weibull"][0]
     assert w["fell_back"] > 0.5
+
+
+def test_tolerance_cutoff_needs_15_referable_patients_at_90_percent():
+    assert ca.tolerance_cutoff(np.linspace(0, 1, 14), 0.85, 0.10)[1] is False
+    c, ok = ca.tolerance_cutoff(np.linspace(0, 1, 15), 0.85, 0.10)
+    assert ok and c == pytest.approx(0.0)                 # only the lowest score qualifies
+
+
+def test_tolerance_cutoff_keeps_its_promise_in_simulation():
+    rng = np.random.default_rng(11)
+    hits = []
+    for _ in range(400):
+        pos = rng.normal(0, 1, 60)
+        c, ok = ca.tolerance_cutoff(pos, 0.85, 0.10)
+        assert ok
+        new = rng.normal(0, 1, 20000)
+        hits.append((new >= c).mean() >= 0.85)
+    assert np.mean(hits) >= 0.88                          # promised 0.90, Monte Carlo slack
+
+
+def test_guaranteed_recalibration_trades_specificity_for_sensitivity():
+    rng = np.random.default_rng(12)
+    y = np.array([0] * 3000 + [1] * 600)
+    s = np.r_[rng.normal(0, 1, 3000), rng.normal(2.5, 1, 600)]
+    r = {x["method"]: x for x in ca.guaranteed_recalibration(y, s, 50, 100, rng)}
+    assert r["tolerance"]["p_sens_ge_target"] > r["weibull"]["p_sens_ge_target"]
+    assert r["tolerance"]["spec"] < r["weibull"]["spec"]
+    assert r["tolerance"]["guaranteed"] == 1.0

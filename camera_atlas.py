@@ -425,6 +425,52 @@ def local_recalibration(y: np.ndarray, s: np.ndarray, n_pos: int, target: float,
 BUDGETS = (50, 100, 200, 400)
 
 
+def tolerance_cutoff(pos_scores: np.ndarray, target: float, delta: float = 0.10) -> Tuple[float, bool]:
+    """A cutoff with a finite-sample guarantee: P(sensitivity >= target) >= 1 - delta on new
+    referable patients exchangeable with ``pos_scores``. With the cutoff at the j-th lowest
+    of n referable scores, the share of new referable patients at or above it is
+    Beta(n - j + 1, j) (continuous scores), so j is the largest order with
+    P(Beta(n - j + 1, j) >= target) >= 1 - delta. Returns (cutoff, guaranteed); when even the
+    lowest score cannot give the guarantee (n too small), the lowest score and False."""
+    from scipy.stats import beta
+    x = np.sort(np.asarray(pos_scores, dtype=float)[np.isfinite(pos_scores)])
+    n = len(x)
+    if n == 0:
+        return float("nan"), False
+    js = np.arange(1, n + 1)
+    ok = beta.sf(target, n - js + 1, js) >= 1.0 - delta
+    if not ok.any():
+        return float(x[0]), False
+    return float(x[js[ok].max() - 1]), True
+
+
+def guaranteed_recalibration(y: np.ndarray, s: np.ndarray, n_pos: int, draws: int, rng: np.random.Generator,
+                             target: float = 0.85, delta: float = 0.10) -> List[dict]:
+    """As ``local_recalibration`` (the site grades ``n_pos`` of its referable patients), for the
+    rule's Weibull placement and for ``tolerance_cutoff``: how often sensitivity reaches the
+    target, and what the guarantee costs in specificity."""
+    from cv_verdict import weibull_cutoff
+    pos = np.flatnonzero(y == 1)
+    if len(pos) < n_pos + 5:
+        return []
+    res = {m: ([], [], []) for m in ("weibull", "tolerance")}
+    guaranteed = 0
+    for _ in range(draws):
+        pick = rng.choice(pos, n_pos, replace=False)
+        rest = np.ones(len(y), bool)
+        rest[pick] = False
+        ct, g = tolerance_cutoff(s[pick], target, delta)
+        guaranteed += g
+        for m, c in (("weibull", weibull_cutoff(s[pick], target)), ("tolerance", ct)):
+            a, b = sens_spec(y[rest], s[rest], c)
+            res[m][0].append(a); res[m][1].append(b); res[m][2].append(a >= 0.85 and b >= 0.825)
+    return [{"method": m, "n_pos": n_pos, "draws": draws, "sens": float(np.mean(v[0])),
+             "p_sens_ge_target": float(np.mean(np.asarray(v[0]) >= target)), "spec": float(np.mean(v[1])),
+             "spec_sd": float(np.std(v[1])), "p_both": float(np.mean(v[2])),
+             "guaranteed": guaranteed / draws if m == "tolerance" else float("nan")}
+            for m, v in res.items()]
+
+
 def grading_budget(y: np.ndarray, s: np.ndarray, n: int, shipped: float, source_spec: float,
                    draws: int, rng: np.random.Generator, target: float = 0.85) -> List[dict]:
     """A new site grades ``n`` patients drawn at random from its own stream, then sets its
@@ -564,6 +610,34 @@ def cmd_budget(a) -> int:
     return 0
 
 
+GUARANTEE_N = (15, 20, 30, 50, 100)
+
+
+def cmd_guarantee(a) -> int:
+    """guaranteed_recalibration for every run on every dataset."""
+    rng = np.random.default_rng(20261213)
+    rows = []
+    for d, runs in per_patient_sets(a).items():
+        for run, per in sorted(runs.items()):
+            y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
+            for n in GUARANTEE_N:
+                for r in guaranteed_recalibration(y, s, n, a.draws, rng, a.target, a.delta):
+                    rows.append({"dataset": d, "run": run, **r})
+    res = pd.DataFrame(rows)
+    os.makedirs(a.out, exist_ok=True)
+    res.to_csv(os.path.join(a.out, "guarantee_runs.csv"), index=False)
+    sm = (res.groupby(["dataset", "n_pos", "method"])
+          [["sens", "p_sens_ge_target", "spec", "spec_sd", "p_both", "guaranteed"]].mean().reset_index())
+    sm.to_csv(os.path.join(a.out, "guarantee.csv"), index=False)
+    txt = (f"SENSITIVITY-GUARANTEED SITE CUTOFF (a site grades n of its referable patients; Weibull placement vs "
+           f"the order-statistic bound P(sens >= {a.target}) >= {1 - a.delta:.2f}; judged on the site's other "
+           f"patients; mean over runs of {a.draws} draws)\n" + sm.round(3).to_string(index=False))
+    print(txt)
+    with open(os.path.join(a.out, "guarantee.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 def cmd_extras(a) -> int:
     rng = np.random.default_rng(20261211)
     os.makedirs(a.out, exist_ok=True)
@@ -634,8 +708,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     b.add_argument("--draws", type=int, default=200)
     b.add_argument("--target", type=float, default=0.85)
     b.add_argument("--out", default="exp_atlas/budget")
+    q = sub.add_parser("guarantee")
+    q.add_argument("--atlas", default="exp_atlas")
+    q.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    q.add_argument("--draws", type=int, default=200)
+    q.add_argument("--target", type=float, default=0.85)
+    q.add_argument("--delta", type=float, default=0.10)
+    q.add_argument("--out", default="exp_atlas/guarantee")
     a = ap.parse_args(argv)
-    return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget}[a.cmd](a)
+    return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
+            "guarantee": cmd_guarantee}[a.cmd](a)
 
 
 if __name__ == "__main__":
