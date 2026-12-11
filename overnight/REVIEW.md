@@ -108,3 +108,14 @@ Remaining weaknesses, for the final edit:
    marked; neither changes a conclusion.
 4. **The vessel study (Goal 2) is still running** and is outside this report's scope; mention it only in
    the morning summary.
+
+## Review of the final version (about 05:30 UTC)
+
+- Summary claim "Nikon's false positives are mostly other eye disease" was an overstatement: photos with
+  another finding account for about half of grade-0 Nikon referrals (57 % only among the 150 most
+  referred). Fixed in the summary, §3.4 and §5.
+- §3.6: the comparison is on the phone, DDR and APTOS (not only the latter two); seed-ensemble AUROC gain
+  is 0.001-0.007, not "about 0.007"; "none moves the cutoff toward the right place" was too strong (the
+  third camera moved DDR 0.04 the right way and APTOS the wrong way). Fixed.
+- All numbers in the new tables re-checked against the result files. No [TODO] left; two [VERIFY] remain
+  in the report (DDR's camera/hospital counts; DDR's PDR misses at full resolution), two in ASSUMPTIONS.
