@@ -3144,4 +3144,79 @@ measure below them by chance, so that number mixes real failures with judging no
 site's patients with replacement and judges every cutoff on the whole pool, which is then the site's
 population exactly. Same configurations and seed: every atlas dataset at 200 draws per run, the pooled phone
 at 1,000 per seed.
-Results to follow.
+
+*Result* (jobs 5219941 and 5219952 as declared; the check, jobs 5219971 and 5219972). "False" = certified
+while failing a target, the quantity the 0.20 bounds. *Judged on the rest* is the declared measure, on the
+patients not graded; *exact* is the check's, the whole pool as the site's population. Atlas datasets: mean
+over the 25 runs, 200 draws each; the pooled phone: mean over the 5 seeds, 1,000 draws each.
+
+| site | configuration | certified | false, judged on the rest (worst run) | false, exact (worst run) | patients graded, mean |
+|---|---|---|---|---|---|
+| APTOS | fixed 800 | 1.000 | 0.111 (0.165) | 0.082 (0.135) | 800 |
+| | plan 400/800 | 1.000 | 0.048 (0.080) | 0.036 (0.055) | 408 |
+| | plan 200/400/800 | 1.000 | 0.027 (0.050) | 0.027 (0.055) | 294 |
+| | naive 200/400/800 | 1.000 | 0.081 (0.120) | 0.074 (0.110) | 228 |
+| Nikon | fixed 800 | 0.954 | 0.095 (0.130) | 0.057 (0.090) | 800 |
+| | plan 400/800 | 0.889 | 0.045 (0.105) | 0.031 (0.055) | 625 |
+| | plan 200/400/800 | 0.828 | 0.028 (0.075) | 0.019 (0.045) | 658 |
+| | naive 200/400/800 | 0.966 | 0.085 (0.120) | 0.064 (0.125) | 500 |
+| DDR | fixed 800 | 0.657 | 0.093 (0.150) | 0.094 (0.125) | 800 |
+| | plan 400/800 | 0.514 | 0.065 (0.090) | 0.052 (0.080) | 710 |
+| | plan 200/400/800 | 0.411 | 0.052 (0.075) | 0.047 (0.080) | 713 |
+| | naive 200/400/800 | 0.696 | 0.136 (0.195) | 0.122 (0.170) | 565 |
+| phone, whole cohort (1,285) | fixed 800 | 0.848 | 0.194 (0.213) | 0.085 (0.097) | 800 |
+| | plan 400/800 | 0.659 | 0.129 (0.148) | 0.052 (0.067) | 695 |
+| | plan 200/400/800 | 0.523 | 0.112 (0.128) | 0.041 (0.048) | 685 |
+| | naive 200/400/800 | 0.849 | 0.185 (0.217) | 0.099 (0.107) | 522 |
+
+(Certified and graded are from the declared runs. Drawing with replacement certified within 0.03 of them
+everywhere except the pooled phone's fixed 800 and naive rows, 0.749 and 0.757. The 100/200 configurations
+and the single phone fold are in `exp_atlas/sequential*/sequential.txt` on the box.)
+
+- **The bound held everywhere.** Judged exactly, no configuration on any dataset certified a failing site more
+  than 0.122 of the time on average (DDR, naive), against 0.20.
+- **The pooled phone's 0.194 was judging noise.** The same sites judged on the whole pool fail 0.085 of the
+  time (worst seed 0.097). Judged on the ~113 referable patients left after grading 800, a cutoff that meets
+  0.85 can measure below it by chance. Where the pool is large (DDR, 11,700 patients left) the two measures
+  agree.
+- **The naive rerun is the risk the plan removes.** Rerunning the one-look rule at every look gives 2.4 to 3.4
+  times the three-look plan's false certifications, judged exactly (DDR 0.122 against 0.047; its worst run
+  0.170). The extra certifications it buys are partly false ones.
+- **The planned version is conservative.** Its false certifications stayed at or below 0.052 judged exactly,
+  against 0.20 allowed, because the Bonferroni split ignores that the looks share patients.
+- **No plan dominates.** Against a fixed 800, the three-look plan stops early where the camera has headroom
+  (APTOS: always certified, after 294 patients on average instead of 800) and pays where it does not: Nikon 83 %
+  against 95 %, DDR 41 % against 66 %, the phone 52 % against 85 %. Two looks (400/800) sit in between (Nikon
+  89 % after 625 patients, the phone 66 % after 695). The choice is grading against the chance of
+  certification, and it is the site's to make before grading.
+- **The phone can now be judged.** On a phone site of the whole cohort (1,285 patients: the 1,291 less the 6
+  with no gradable photo; pool AUROC 0.942-0.953 by seed), a fixed 800
+  graded certifies 75-85 % of sites, and 89 % of the certified ones meet both targets, judged exactly. That is
+  harder than Nikon or APTOS (the phone's oracle specificity is 0.918), but it works. Last night's single fold
+  (257 patients) was too small, as the report said: its worst runs' 0.25-0.33 "false" were judging noise too.
+- The fixed rows reproduce last night's version-2 table (Nikon 400 / 800: 64 % / 95 % both times; DDR 39 % /
+  66 %).
+
+**Does the device need its own quality gate? (11 December, evening; `camera_atlas.py gating`, job 5219950;
+development, no bar.)** Every evaluation so far let only the photos the graders called gradable count. A
+device has no graders. This asks what changes when every photo counts (no gate), at each run's shipped
+cutoff (mean over the 25 runs):
+
+| | patients scored | AUROC | sensitivity / specificity | referred |
+|---|---|---|---|---|
+| phone, graders' gate | 257.0 | 0.947 | 0.854 / 0.900 | 0.275 |
+| phone, every photo | 257.4 | 0.945 | 0.852 / 0.892 | 0.281 |
+| Nikon, graders' gate | 2,800 | 0.978 | 0.955 / 0.862 | 0.191 |
+| Nikon, every photo | 2,997 | 0.980 | 0.964 / 0.841 | 0.212 |
+| Nikon, every photo, the same 2,800 patients | 2,800 | 0.980 | 0.962 / 0.842 | 0.210 |
+
+- On the phone the graders' gate barely matters. Of the ~58 photos per test fold they called ungradable,
+  about 53 carry no DR grade; counting them costs 0.008 specificity.
+- On Nikon 19 % of photos are ungradable, and 197 patients (7 %) have no gradable photo. Counting every photo
+  scores those patients and costs 0.021 specificity, with sensitivity up 0.009 (0.020 on the same patients).
+- The DR score hardly separates ungradable photos from gradable ones (AUROC among non-referable photos 0.65 on
+  the phone, from about 5 per fold, and 0.52 on Nikon). The artifact-resilient training seems to have done its
+  job: without a gate the device degrades by 0.01-0.02 specificity, not more.
+- So a learned quality gate (the cross-camera report's next step 4) can win back at most about 0.02 specificity
+  on these cameras. Its real job would be to ask for retakes, which the graders' gate did for 7 % of Nikon
+  patients. It is not trained here.

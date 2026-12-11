@@ -375,6 +375,10 @@ Reading:
   too few to measure sensitivity (the low "meeting both" rates are mostly that measurement noise).
   The phone's narrow margin (oracle specificity 0.918) also makes certification rare. Whether the
   protocol works for a real phone clinic needs a larger phone site.
+  *Update, 11 December evening (REPORT §10.21, "Planned looks"):* a phone site of the whole cohort
+  (1,285 patients, each scored by the run that held it out) answers this. Judged on the whole pool, a
+  fixed 800 graded certifies 75-85 % of sites, 89 % of them meet both targets, and 0.085 are certified
+  while failing.
 - **What a certificate means.** The bound limits how often any site is certified while failing; when
   certification is rare for a camera, a single certificate is weaker evidence, and the certification
   rate itself should be reported with it.
@@ -408,7 +412,9 @@ Reading:
    that adds AUROC. Test-time augmentation is the cheapest consistent ranking gain found tonight, if the
    phone can afford four forward passes (the Medium model has not been timed on a phone, REPORT.md:2121).
 4. **Give the device its own quality gate:** train the existing `quality` target on BRSET and mBRSET
-   quality labels and check it per camera.
+   quality labels and check it per camera. *Update, 11 December evening (REPORT §10.21):* without any gate, specificity falls only
+   0.008 on the phone and 0.021 on Nikon, so a gate is worth at most about 0.02 specificity here; its
+   real job is to ask for retakes.
 5. **Place the final device's cutoff on more referable patients** than 30, for example the pooled
    out-of-fold scores of a model trained on everything (SD 0.057 at 30, 0.021 at 300
    [REPORT.md:1745-1747]).

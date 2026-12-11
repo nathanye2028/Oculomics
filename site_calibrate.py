@@ -48,6 +48,13 @@ NOT CERTIFIABLE. Stopping early for NOT CERTIFIABLE never raises the risk. At th
 look the answer is CERTIFIED, NOT CERTIFIABLE or NOT CERTIFIED (plan used up); there is no
 "grade more". Without ``--plan`` the tool makes one decision (K = 1), as before.
 
+Simulated on every atlas camera and a 1,285-patient phone site (REPORT §10.21, "Planned looks"): judged
+on the site's whole population, planned sites were certified while failing at most 0.052 of the time,
+and rerunning the one-look rule at each look 2.4 to 3.4 times as often. No plan dominates: against a
+fixed 800, 200/400/800 stops early where the camera has headroom (APTOS, 294 patients on average) and
+certifies less where it does not (Nikon 83 % against 95 %, DDR 41 % against 66 %, the phone 52 % against
+85 %); 400/800 sits in between.
+
 Worked examples on unseen cameras (one frozen device, fold 0 / seed 0, one random sample
 each; REPORT §10.21):
 - BRSET Nikon, 200 graded: grade more (15 referable, one of them scoring low). 400 graded:

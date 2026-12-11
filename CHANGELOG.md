@@ -42,6 +42,16 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-11 Site calibration with planned looks; a whole-cohort phone site; does the device need a quality gate?  (branch `retinareach`; development)
+
+REPORT.md §10.21, "Planned looks" and "Does the device need its own quality gate?".
+
+- `site_calibrate.py --plan 200,400,800 --look k`: a site declares its looks before grading. Each look spends delta / K (Bonferroni), the last look answers NOT CERTIFIED instead of GRADE MORE, and P(certified at any look while failing) <= 0.20 holds over the plan. `min_referable` replaces the fixed 15, so a smaller per-look delta asks for the referable patients it needs (21 at a third). `simulate_plan` runs a plan on a pool of patients. Tests: 18 (+7).
+- `camera_atlas.py sequential` (design committed before it ran, 2ac4f7a; jobs 5219941, 5219952): fixed, planned and naive-rerun sites on every atlas dataset, and `--phone-pooled`, a 1,285-patient phone site (each seed's five test folds stacked).
+- Check added after the pooled phone's result, before it ran (`--with-replacement`, 50f7efc; jobs 5219971-2): the pooled phone's 0.194 certified-and-failing at a fixed 800 was judging noise on the ~113 referable patients left. Judged on the whole pool it is 0.085.
+- Result, judged exactly: the 0.20 bound held everywhere (at most 0.122, DDR naive); planned looks at most 0.052; naive reruns 2.4-3.4 times the three-look plan's false certifications. No plan dominates: against a fixed 800, 200/400/800 stops early on APTOS (294 patients on average) and certifies less on Nikon (83 % against 95 %), DDR (41 % against 66 %) and the phone (52 % against 85 %). On the phone, a fixed 800 certifies 75-85 % of sites, and 89 % of those meet both targets: last night's open point is answered.
+- `camera_atlas.py gating` (job 5219950): counting every photo instead of only grader-gradable ones costs 0.008 specificity on the phone and 0.021 on Nikon (19 % of its photos ungradable), with sensitivity unchanged or up. The DR score hardly separates ungradable photos (AUROC 0.65 phone, 0.52 Nikon). A learned quality gate is worth at most about 0.02 specificity here; it is not trained. Tests: camera_atlas 25 (+3).
+
 ## [Unreleased] — 2026-12-11 `site_calibrate.py`: a new site's cutoff from its own graded sample  (branch `retinareach`)
 
 - `site_calibrate.py` (new; `tests/test_site_calibrate.py`, 11) applies the cross-camera certification rule (v2) to one site's graded sample. It reuses `camera_atlas.tolerance_cutoff` and `spec_lower_bound` unchanged. Decisions: CERTIFIED; GRADE MORE (too few referable, a short specificity bound with the non-referable count needed, or the guarantee's schedule); NOT CERTIFIABLE only when specificity at the sample's 85 %-sensitivity point is confidently below 0.825. `--photos` computes rule A from photo rows.
