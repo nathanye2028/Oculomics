@@ -714,6 +714,41 @@ def cmd_guarantee(a) -> int:
     return 0
 
 
+def collect_predictions(runs_dir: str, mbrset_root: str) -> pd.DataFrame:
+    """exp_cv/predictions.csv's layout (run, arm, seed, part, file, patient, eye, gradable,
+    truth, p) rebuilt from each run's saved phone scores (predictions_val_mixed.csv,
+    predictions_mixed.csv), for arms not scored by patient_cutoff.py."""
+    from metadata_model import load_table, target_vector
+    from patient_rule import photo_frame
+    table = load_table(mbrset_root, "mbrset")[0].assign(file=lambda d: d["file"].astype(str)).set_index("file")
+    parts = []
+    for f in sorted(glob.glob(os.path.join(runs_dir, "fold*", "seed*", "predictions_*mixed.csv"))):
+        name = os.path.basename(f)
+        if name not in ("predictions_val_mixed.csv", "predictions_mixed.csv"):
+            continue
+        run = os.path.dirname(f)
+        seed = int(re.search(r"seed(\d+)", run).group(1))
+        h = pd.read_csv(f, dtype={"file": str})
+        t = table.reindex(h["file"]).reset_index()
+        fr = photo_frame(t, target_vector(t, "dr_referable"), h["p_dr_referable"].to_numpy(dtype=float))
+        fr.insert(0, "part", "val" if name.startswith("predictions_val") else "test")
+        fr.insert(0, "seed", seed)
+        fr.insert(0, "arm", "mixed")
+        fr.insert(0, "run", run)
+        parts.append(fr)
+    if not parts:
+        raise SystemExit(f"[fatal] no predictions_(val_)mixed.csv under {runs_dir}/fold*/seed*")
+    return pd.concat(parts, ignore_index=True)
+
+
+def cmd_collect(a) -> int:
+    pred = collect_predictions(a.runs, a.mbrset_root)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    pred.to_csv(a.out, index=False)
+    print(f"[done] {len(pred)} photo rows from {pred['run'].nunique()} runs -> {a.out}")
+    return 0
+
+
 COMPARE_COLS = ("auroc", "oracle_spec_0.85", "sens_0.85", "spec_0.85", "sens_em", "spec_em")
 
 
@@ -839,6 +874,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     o.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     o.add_argument("--draws", type=int, default=200)
     o.add_argument("--out", default="exp_atlas/protocol")
+    k = sub.add_parser("collect")
+    k.add_argument("--runs", required=True)
+    k.add_argument("--mbrset-root", required=True)
+    k.add_argument("--out", required=True)
     c = sub.add_parser("compare")
     c.add_argument("--base", required=True, help="atlas_runs.csv of the reference arm")
     c.add_argument("--new", required=True, help="atlas_runs.csv of the new arm")
@@ -846,7 +885,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     c.add_argument("--out", default="exp_atlas/compare/compare.csv")
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
-            "guarantee": cmd_guarantee, "protocol": cmd_protocol, "compare": cmd_compare}[a.cmd](a)
+            "guarantee": cmd_guarantee, "protocol": cmd_protocol, "compare": cmd_compare,
+            "collect": cmd_collect}[a.cmd](a)
 
 
 if __name__ == "__main__":
