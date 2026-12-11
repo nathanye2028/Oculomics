@@ -2590,7 +2590,7 @@ one run per seed, idempotent, lockbox required. `tests/test_deployment_stream.py
 - the power check (the degraded model reaches the requested AUROC gap, a larger audit rejects a
   worse model more often, the validation rows only).
 
-### 10.19 Pre-registration: the frozen recipe on every mBRSET patient (written 4 December 2026, amended 9 December; nothing run yet)
+### 10.19 Pre-registration: the frozen recipe on every mBRSET patient (written 4 December 2026, amended 9 December; run 9 December: referable DR pass, IDx-DR's definition fail)
 
 **Why.** The lockbox (§10.16) passed on 55 referable patients: the five-seed means cleared both
 targets, but each seed's 95 % interval for sensitivity reached down to 0.77-0.83, the draw was
@@ -2736,3 +2736,79 @@ The job scripts are on the box, off git, as the lockbox's were:
   it starts only after all 25 runs succeed. It runs `patient_cutoff.py` once per fold, checked
   against each run's `referral.csv`, pools the five folds' photo predictions into
   `exp_cv/predictions.csv`, and then runs `cv_verdict.py` once, writing `exp_cv/cv_verdict.txt`.
+
+**Result of the one look (9 December; array 5199182, scoring job 5199183).** All 25 runs finished
+on the first submission: none was restarted, and no fold or seed was added or dropped. Each run
+checked its fold file's and the trainer's SHA-256 before training, and the scoring job checked
+`patient_cutoff.py`'s and `cv_verdict.py`'s. The checks passed. The re-scored test photos matched
+what each run saved (5,164 photos, largest difference 2.4e-7), and the stored photo cutoffs were
+reproduced (6.0e-8). In 25/25 runs the photo rule's patient counts equal the run's `referral.csv`.
+Training took 20-65 minutes per run; the chosen epochs were 6-20 (early stop after 8 epochs
+without a validation gain). 1,285 patients were scored (257 per fold). The other 6 had no
+gradable photo and are retakes. All 299 referable patients are among those scored.
+
+*Endpoint 1, primary (referable DR): mean sensitivity 0.854, mean specificity 0.900. Pass* (the
+bars were 0.85 and 0.825).
+
+*Endpoint 2 (IDx-DR's definition, referable DR or edema): mean sensitivity 0.844, mean specificity
+0.904. Fail, on sensitivity.*
+
+Reported, not judged:
+
+- Per seed, endpoint 1, patients TP / FN / FP / TN (299 referable, 986 not): 256/43/112/874,
+  256/43/91/895, 253/46/84/902, 257/42/94/892, 255/44/111/875. Sensitivity 0.846-0.860,
+  specificity 0.886-0.915. 4/5 seeds meet both targets; seed 2 misses at 0.846.
+- Endpoint 2 uses the same referrals, so it differs only in the 9 patients who have edema without
+  referable DR. Each seed referred 3-6 of them (mean 4.4). Per seed, TP / FN / FP / TN (308 and
+  977): 260/48/108/869, 261/47/86/891, 256/52/81/896, 261/47/90/887, 261/47/105/872. Sensitivity
+  0.831-0.847, 0/5 seeds meet both targets. A pass needed a mean of 262 referred out of 308; the
+  runs referred 259.8, about two patients short. Under the one-look rule the cutoff is not re-cut
+  for this endpoint.
+- The 95 % intervals (2,000 resamples; cutoffs re-placed on each resampled validation split) are
+  sensitivity 0.759-0.898 and specificity 0.803-0.958 for endpoint 1, and 0.745-0.890 and
+  0.808-0.960 for endpoint 2.
+- With the cutoffs held fixed, "What to expect" put the sensitivity interval at about ±0.035; the
+  extra width is where the cutoffs land. Every fold's cutoff gave validation sensitivity
+  26/30 = 0.867, yet the fold-mean cutoffs ranged from 0.115 to 0.523. Per fold, endpoint 1, mean
+  of five seeds:
+
+  | fold | sensitivity | specificity | cutoff |
+  |---|---|---|---|
+  | 0 | 0.860 | 0.969 | 0.460 |
+  | 1 | 0.827 | 0.970 | 0.523 |
+  | 2 | 0.888 | 0.820 | 0.115 |
+  | 3 | 0.810 | 0.923 | 0.447 |
+  | 4 | 0.887 | 0.820 | 0.221 |
+
+  Across folds the operating point moved by about ±0.04 in sensitivity and ±0.08 in specificity,
+  and the two folds with the lowest cutoffs (2 and 4) have the highest sensitivity and the lowest
+  specificity. Fold-to-fold differences in the test patients add to this spread.
+- As the 4 December note predicted, the pooled test sensitivity sits at the rule's aim (0.854
+  against 0.85). It is not the lockbox's 0.891. Part of the lockbox's margin was its draw of 55
+  patients, as §10.16 said. Scored by the cross-validation models, the 257 lockbox test patients
+  give 0.895 / 0.905 (5/5 seeds). Those patients include no edema-only patient, so both endpoints
+  give the same numbers there.
+- The same rule at higher validation targets, mean sensitivity / specificity (seeds meeting both):
+
+  | validation target | endpoint 1 | endpoint 2 |
+  |---|---|---|
+  | 0.875 | 0.882 / 0.852 (4/5) | 0.873 / 0.856 (4/5) |
+  | 0.90 | 0.898 / 0.809 (1/5) | 0.890 / 0.813 (1/5) |
+
+  At 0.875 both endpoints clear both targets. That is not a pass, because 0.85 was the registered
+  target, but 0.875 is the target to register for any next test.
+- Without the development patients (1,028 patients; 244 referable for endpoint 1, 252 for
+  endpoint 2): endpoint 1 0.861 / 0.908 (5/5 seeds), endpoint 2 0.850 / 0.912 (3/5).
+- The edema head's per-patient eye-mean AUROC on the pooled test predictions is 0.974 (mean of
+  five seeds). The referral rule does not use it.
+
+What this shows: on every mBRSET patient, scored by models that never saw them, the frozen rule
+meets both IDx-DR targets on average for referable DR. It does not show 95 % confidence that
+sensitivity exceeds 0.85; the amendment says no test of this rule could. Under IDx-DR's own
+definition the rule falls about two patients short, because it refers on the DR score alone. The
+edema head ranks those patients well, but a rule that uses it is a new recipe and needs a new
+registration.
+
+The summaries are in `exp_cv/` on the Mac (`cv_verdict.txt`, `cv_verdict.csv`,
+`cv_verdict_folds.csv`, `checks.csv`; ignored by git). The pooled photo-level `predictions.csv`
+stays on the lab box.

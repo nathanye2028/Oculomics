@@ -42,6 +42,15 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-09 Cross-validation on every mBRSET patient: referable DR passes, IDx-DR's definition fails  (branch `retinareach`)
+
+One look, as pre-registered and amended (REPORT.md §10.19 and its fingerprint addendum). Array 5199182 (25 runs, none restarted), scoring job 5199183.
+
+- Endpoint 1, primary (referable DR; 1,285 patients scored, 299 referable, 6 retakes): mean sensitivity 0.854, specificity 0.900 against bars of 0.85 / 0.825. Pass. 4/5 seeds meet both targets (sensitivity 0.846-0.860, specificity 0.886-0.915).
+- Endpoint 2 (IDx-DR's definition, referable DR or edema; 308 referable): 0.844 / 0.904. Fail on sensitivity, by about two referred patients on average (259.8 of the 262 needed). The referrals are the same; each seed referred 3-6 of the 9 patients with edema but no referable DR. 0/5 seeds meet both targets.
+- Reported, not judged: 95 % intervals with re-placed cutoffs, endpoint 1 sensitivity 0.759-0.898 and specificity 0.803-0.958. Fold-mean cutoffs ranged 0.115-0.523, and per-fold sensitivity 0.810-0.888, specificity 0.820-0.970. At validation target 0.875 both endpoints clear both targets (0.882 / 0.852 and 0.873 / 0.856, 4/5 seeds each); 0.875 is the target to register for any next test. Without the development patients: 0.861 / 0.908 and 0.850 / 0.912. Lockbox patients alone: 0.895 / 0.905. Edema head per-patient AUROC 0.974.
+- Checks passed (5,164 re-scored photos, largest difference 2.4e-7; stored cutoffs reproduced; counts equal `referral.csv` in 25/25 runs). Summaries in `exp_cv/` (ignored by git).
+
 ## [Unreleased] — 2026-12-09 Cross-validation pre-registration amended: point-estimate bar  (branch `retinareach`)
 
 Nothing run. REPORT.md §10.19, amendment of 9 December.
