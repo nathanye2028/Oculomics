@@ -61,3 +61,26 @@ New weaknesses:
    2,512 of 5,163, 49 %).
 7. **The summary is too long** (five dense bullets). Tighten.
 8. **Still open:** the mixed + Nikon training result (jobs running, about 06:00-06:30 UTC).
+
+## Review of draft v3 (about 04:20 UTC)
+
+Fixed from review 2: §4.3 filled (with the two cells that fell short named and explained); the Nikon
+false positives explained from BRSET's own finding columns; §6.1 a decision rule; Step 1 folded into the
+Messidor-2 section with the Nikon rule check; per-camera AutoMorph quality rates; summary shortened.
+
+New weaknesses:
+
+1. **§4.4 is still a TODO,** and its first result is a negative one: protocol v1 certified the phone in
+   19-34 % of simulated sites, and certified phone sites met both targets only 26-28 % of the time. The
+   cause is a selection effect: the sensitivity guarantee holds on average over all draws, but
+   certification picks the draws whose cutoff landed high, which on a tight camera are the ones with weak
+   sensitivity. The report must say this plainly, not bury it.
+2. **The fix (protocol v2) was written after seeing v1 fail.** Its guarantee is mathematical (union bound,
+   P(certified and failing) <= 0.20), not tuned, but the report must say it came second.
+3. **§8 idea 2 (certify specificity too) is now implemented** as v2: move it out of "ideas".
+4. **The summary's protocol bullet** must state where it works (cameras with ranking headroom) and where
+   it does not (the phone, DDR), since that is the most useful single finding for the project's own
+   camera.
+5. **No figure.** A single chart of shipped-cutoff sensitivity against oracle specificity per camera
+   would carry §3 at a glance. Deferred: tables carry the numbers; noted as optional.
+6. **Still open:** the mixed + Nikon training result (evaluation job 5214227 chained on the training array).
