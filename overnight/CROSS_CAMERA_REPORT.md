@@ -105,7 +105,7 @@ result exactly (0.8542 / 0.9002).
 | mBRSET phone (reference) | handheld phone, Brazil | 257 per fold, out of fold | 23 % | patient |
 | BRSET Canon (reference) | Canon CR tabletop, Brazil; trained camera, held-out patients | 1,061 per run | 6.7 % | patient |
 | BRSET Nikon | Nikon NF5050 tabletop, Brazil; never trained on | 2,800 patients | 6.5 % | patient |
-| DDR | many camera types, China (Li T et al., Inf Sci 2019;501:511-22; GDRBench README:167) [VERIFY: "42 camera types, 147 hospitals", from a secondary review] | 12,522 photos | 45 % | photo |
+| DDR | many camera types, China (Li T et al., Inf Sci 2019;501:511-22: 13,673 photos of 9,598 patients, graded in six classes by seven graders; 147 hospitals in 23 provinces and 42 camera types according to papers citing it, not its abstract) | 12,522 photos | 45 % | photo |
 | APTOS 2019 | Aravind Eye Hospital, India [GDRBench README:65] | 3,662 photos | 41 % | photo |
 
 DDR and APTOS have no patient ids, so each photo is a one-photo patient and counts as gradable.
@@ -185,11 +185,17 @@ Share referred at the shipped cutoff, by the patient's worst ICDR grade (mean ov
   model reads APTOS's mild as referable.
 - **DDR: a boundary, and more.** A third of grade-2 (moderate) photos are missed, plausibly a boundary
   in the other direction, but so are 17 % of PDR photos, which no boundary explains. A look at the nine
-  lowest-scoring grade-4 photos (thumbnails, `overnight/results/peek/` on the Mac) found no laser scars;
-  two or three show an isolated haemorrhage in front of the retina and the other six no DR lesion visible
-  at thumbnail size, against florid haemorrhage, exudate and fibrovascular tissue in typical caught PDR
-  photos. So the misses are atypical or invisible presentations (or label noise), not a camera artefact
-  [VERIFY at full resolution].
+  lowest-scoring grade-4 photos found no laser scars. The thumbnails suggested an isolated haemorrhage in
+  front of the retina in two or three and no DR lesion in the rest. At about 900 px (11 December; a
+  description, not a grader's reading) the nine are six or seven eyes, with repeat photos of the same eye:
+  - four show a large isolated haemorrhage or lesion: a boat-shaped haemorrhage like a preretinal one, a
+    large dark crescent of haemorrhage over the posterior pole, a round rimmed lesion at the fovea, and a
+    yellowish band below the disc (two photos);
+  - one shows a swollen, hyperaemic disc (new vessels on the disc, or disc swelling);
+  - three show no lesion at all.
+  None shows the background lesions (microaneurysms, dot-blot haemorrhages, exudates) that the caught PDR
+  photos are full of. So the misses are PDR presenting as an isolated haemorrhage or disc change, plus
+  some possible label noise, not a camera artefact.
 
 ### 3.5 Caveats
 

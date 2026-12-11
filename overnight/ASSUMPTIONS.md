@@ -15,7 +15,12 @@ Each is a decision I made without asking, with the reason. Change any of them in
 6. **DDR** (Kaggle mirror, 12,522 graded photos, China, many cameras) and **APTOS 2019** (`train.csv`, 3,662 photos, India) are scored photo by photo: they have no patient ids or eye sides, so each photo is treated as a one-photo patient. Neither has edema labels. Their test splits and APTOS's unlabelled test set are not used.
 7. **Zenodo-DR7 is skipped.** Its folders name seven classes ("Advanced PDR", ...) whose mapping to ICDR grades I could not verify. DeepEyeNet, MM-Retinal and GRAM are not DR-graded sets.
 8. **Gradability:** BRSET's own `quality` column decides it, as in every earlier run (`patient_rule.photo_frame`: a photo is gradable unless its quality is "no"). DDR's mirror has no ungradable grade, and APTOS has no quality label, so every photo there counts as gradable.
-9. **Referable DR = ICDR 2 or worse** on every dataset. DDR and APTOS publish 0-4 grades that their papers call ICDR-style. [VERIFY: DDR's and APTOS's grading protocols against their papers before quoting the numbers externally.]
+9. **Referable DR = ICDR 2 or worse** on every dataset. DDR and APTOS publish 0-4 grades that their papers call ICDR-style. *Checked 11 December, partly:*
+   - DDR's abstract says seven graders divided the photos "into six classes ... according to image quality
+     and DR level", and papers citing it call the DR levels ICDR.
+   - APTOS was graded 0-4 by a clinician (the competition's description); one paper says the graders followed
+     the international clinical scale.
+   - Both are consistent with ICDR, but neither protocol is fully documented in a primary source I could read.
 
 ## Analysis
 
@@ -36,7 +41,7 @@ Each is a decision I made without asking, with the reason. Change any of them in
 
 ## Later decisions
 
-18. **Test-time augmentation = the four flips used in training** (none, horizontal, vertical, both; `dataset.py:307-308`), with each run's cutoff re-placed on augmented phone validation scores, as a device using it would ship. Rotations were not added because training did not use 90-degree rotations for this recipe [I did not verify every augmentation in the trainer; flips are certain].
+18. **Test-time augmentation = the four flips used in training** (none, horizontal, vertical, both; `dataset.py:307-308`), with each run's cutoff re-placed on augmented phone validation scores, as a device using it would ship. Rotations were not added because training did not use 90-degree rotations for this recipe. *Verified 11 December:* the recipe's training augmentation (`dataset.build_transforms` and its on-GPU twin `DeviceAug`) is a random resized crop, both flips and at most 15 degrees of rotation. The 90-degree rotations in `fundus_utils.dihedral_jitter` belong to the segmentation trainers, and `train_retinareach.py` does not import them.
 19. **Protocol version 2's error levels (0.10 for sensitivity, 0.10 for specificity) are my choice;** v2 was written after v1's results were seen, and the report says so.
 20. **The "overstate the referable rate by 20 %" rule (report §4.2) was chosen after seeing its table** and is labelled as a suggestion to test, not a result.
 21. **The final report lives at `overnight/CROSS_CAMERA_REPORT.md`,** not at the repo root, to keep tonight's work in one folder; REPORT.md got a short §10.21 pointing to it, and CHANGELOG.md an entry, both pushed to `retinareach`.

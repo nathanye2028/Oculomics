@@ -128,3 +128,20 @@ All are in `overnight/ASSUMPTIONS.md` with reasons. In short:
    entry, to see if they're worded the way you want them on record. Then skim the Nikon finding (§3.4): almost
    all of BRSET's DR-free Nikon photos come from people without diabetes. That changes what "Nikon specificity"
    means.
+
+## Update, 11 December afternoon (after you woke)
+
+The open items were settled as follows.
+
+- **DDR counts:** partly verified. The paper's abstract (Li, Gao, Wang, Guo, Liu, Kang; Inf Sci 2019;501:511-22)
+  gives 13,673 photos of 9,598 patients, graded in six classes by seven graders. The 147 hospitals, 23 provinces
+  and 42 camera types appear only in papers citing it. The report now says so.
+- **DDR's missed PDR photos:** viewed at about 900 px. They are mostly isolated large haemorrhages or disc changes
+  without background DR, with three showing no lesion (report §3.4, rewritten).
+- **DDR/APTOS grading:** consistent with ICDR per their descriptions; not fully documented in a primary source
+  (ASSUMPTIONS 9).
+- **No 90-degree rotations:** verified in the code (ASSUMPTIONS 18).
+- **Your decisions, recorded in REPORT §10.20:** the target is 0.85, and the "already seen" line is confirmed.
+  Step 1 rerun at 0.85 still picks rule A.
+- **`external_once.py`** is written, tested, and rehearsed on DDR (§10.20). Messidor-2 now needs only the ADCIS
+  release, the counts and the addendum.
