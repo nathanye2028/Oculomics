@@ -884,7 +884,8 @@ def cmd_sequential(a) -> int:
         for run, per in sorted(runs.items()):
             y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
             for name, plan, split in SEQUENTIAL_CONFIGS:
-                r = simulate_plan(y, s, plan, a.draws, rng, split=split)
+                r = simulate_plan(y, s, plan, a.draws, rng, split=split,
+                                  with_replacement=getattr(a, "with_replacement", False))
                 if r.get("draws"):
                     rows.append({"dataset": d, "run": run, "config": name, **r})
     res = pd.DataFrame(rows)
@@ -900,7 +901,9 @@ def cmd_sequential(a) -> int:
     sm.to_csv(os.path.join(a.out, "sequential.csv"), index=False)
     txt = ("SITE PROTOCOL v2 WITH PLANNED LOOKS (graded patients at each look; 'plan' splits delta_sens = "
            "delta_spec = 0.10 evenly over the looks, 'naive' reruns the one-look rule; stop at the first "
-           f"CERTIFIED or NOT CERTIFIABLE; judged on the patients not graded; mean over runs of {a.draws} draws)\n"
+           "CERTIFIED or NOT CERTIFIABLE; " + ("sites drawn with replacement, judged on the whole pool"
+           if getattr(a, "with_replacement", False) else "judged on the patients not graded")
+           + f"; mean over runs of {a.draws} draws)\n"
            + sm.round(3).to_string(index=False))
     print(txt)
     with open(os.path.join(a.out, "sequential.txt"), "w") as f:
@@ -1114,6 +1117,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sq.add_argument("--draws", type=int, default=200)
     sq.add_argument("--phone-pooled", action="store_true",
                     help="only the phone, every patient once per seed (pooled out-of-fold test patients)")
+    sq.add_argument("--with-replacement", action="store_true",
+                    help="draw each site's patients with replacement and judge on the whole pool (no judging noise)")
     sq.add_argument("--out", default="exp_atlas/sequential")
     k = sub.add_parser("collect")
     k.add_argument("--runs", required=True)

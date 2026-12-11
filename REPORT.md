@@ -3137,4 +3137,11 @@ seed, the five folds' test patients stacked (1,291 patients, each scored by the 
 nine configurations, 1,000 draws per seed. It mixes five models' score scales in one pool, which can only
 blur the ranking. It answers last night's open point, that a 257-patient phone site was too small to judge
 the protocol.
+A check added after the pooled phone's result and before it ran (`--with-replacement`): with a fixed 800
+of the 1,285 pooled phone patients graded, 0.194 of sites were certified while failing, against 0.20
+promised (worst seed 0.213). Judged on the ~113 referable patients left, a cutoff that meets the targets can
+measure below them by chance, so that number mixes real failures with judging noise. The check draws each
+site's patients with replacement and judges every cutoff on the whole pool, which is then the site's
+population exactly. Same configurations and seed: every atlas dataset at 200 draws per run, the pooled phone
+at 1,000 per seed.
 Results to follow.

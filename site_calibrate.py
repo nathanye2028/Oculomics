@@ -207,24 +207,26 @@ def calibrate(score: np.ndarray, referable: np.ndarray, target_sens: float = TAR
 
 
 def simulate_plan(y: np.ndarray, s: np.ndarray, plan: Sequence[int], draws: int, rng: np.random.Generator,
-                  split: bool = True, **kw) -> Dict[str, object]:
+                  split: bool = True, with_replacement: bool = False, **kw) -> Dict[str, object]:
     """Sites drawn from one pool of patients (truth ``y``, rule-A score ``s``), each following
     ``plan``: grade patients in random order and call ``calibrate`` at each cumulative count,
     stopping at the first CERTIFIED or NOT CERTIFIABLE. ``split`` spends the error budget over the
     plan's looks as declared; ``split=False`` reruns the single-decision rule at every look (the
-    misuse this module warns against). A certified cutoff is judged on the patients not graded.
-    Returns how often sites are certified, and certified while failing a target, and how many
-    patients they grade."""
+    misuse this module warns against). A certified cutoff is judged on the patients not graded;
+    with ``with_replacement`` the site's patients are drawn with replacement instead and the cutoff
+    is judged on the whole pool, which is then the site's population exactly (no judging noise,
+    and the pool may be smaller than the plan). Returns how often sites are certified, and
+    certified while failing a target, and how many patients they grade."""
     from camera_atlas import sens_spec
     y, s = np.asarray(y, dtype=int), np.asarray(s, dtype=float)
     plan = [int(n) for n in plan]
-    if sorted(set(plan)) != plan or len(y) < plan[-1] + 30:
+    if sorted(set(plan)) != plan or (not with_replacement and len(y) < plan[-1] + 30):
         return {"plan": "/".join(map(str, plan)), "split": split, "draws": 0}
     K = len(plan)
     cert, fail, futile, graded, at = [], [], [], [], np.zeros(K)
     se, sp = [], []
     for _ in range(draws):
-        perm = rng.permutation(len(y))
+        perm = rng.integers(0, len(y), plan[-1]) if with_replacement else rng.permutation(len(y))
         res, n_used = None, plan[-1]
         for k, n in enumerate(plan, 1):
             pick = perm[:n]
@@ -236,13 +238,13 @@ def simulate_plan(y: np.ndarray, s: np.ndarray, plan: Sequence[int], draws: int,
         cert.append(ok); futile.append(res["decision"] == "NOT CERTIFIABLE"); graded.append(n_used)
         if ok:
             at[plan.index(n_used)] += 1
-            rest = perm[n_used:]
+            rest = np.arange(len(y)) if with_replacement else perm[n_used:]
             a, b = sens_spec(y[rest], s[rest], res["cutoff"])
             se.append(a); sp.append(b)
             fail.append(not (a >= kw.get("target_sens", TARGET_SENS) and b >= kw.get("target_spec", TARGET_SPEC)))
         else:
             fail.append(False)
-    out = {"plan": "/".join(map(str, plan)), "split": split, "draws": draws,
+    out = {"plan": "/".join(map(str, plan)), "split": split, "with_replacement": with_replacement, "draws": draws,
            "certified": float(np.mean(cert)), "certified_and_failing": float(np.mean(fail)),
            "not_certifiable": float(np.mean(futile)), "mean_graded": float(np.mean(graded)),
            "both_if_certified": float(1 - np.sum(fail) / np.sum(cert)) if np.any(cert) else float("nan"),

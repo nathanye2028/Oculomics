@@ -185,3 +185,12 @@ def test_a_planned_site_keeps_the_bound_on_a_camera_that_just_fails():
     assert out["draws"] == 150 and out["certified"] == out["certified_and_failing"] <= 0.20
     assert 200 <= out["mean_graded"] <= 800
     assert sc.simulate_plan(big_y, big_s, (400, 200), 5, rng)["draws"] == 0        # looks must increase
+
+
+def test_with_replacement_judges_on_the_whole_pool_and_allows_a_small_pool():
+    rng = np.random.default_rng(13)
+    s, y = sample(60, 240, sep=1.8, seed=14)                     # 300 patients, plan up to 800
+    assert sc.simulate_plan(y, s, (200, 400, 800), 5, rng)["draws"] == 0
+    out = sc.simulate_plan(y, s, (200, 400, 800), 40, rng, with_replacement=True)
+    assert out["draws"] == 40 and out["with_replacement"] is True
+    assert out["certified"] == out["certified_and_failing"] <= 0.20       # the pool fails the bar
