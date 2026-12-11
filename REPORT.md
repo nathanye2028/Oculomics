@@ -2947,3 +2947,21 @@ handheld performance outside Brazil; that needs new handheld data.
 3. The check, then Step 1. The rule is chosen.
 4. The addendum is committed and pushed. Then the look: one GPU, 25 checkpoints x 1,748 photos,
    minutes.
+
+**Step 1, run 11 December 2026 (development; `external_cutoffs.py`, commit 04ee498).** The check
+passed: rule A, recomputed by the new code from §10.19's out-of-fold scores, reproduced the
+published rows to 0.00003. Mean over seeds of the fold-pooled rates, 1,285 scored patients (299
+referable for endpoint 1, 308 for endpoint 2), sensitivity / specificity (seeds meeting both):
+
+| rule | target | endpoint 1 (referable DR) | endpoint 2 (IDx-DR's definition) |
+|---|---|---|---|
+| A, DR only | 0.85 | 0.854 / 0.900 (4/5) | 0.844 / 0.904 (0/5) |
+| A, DR only | 0.875 | 0.882 / 0.852 (4/5) | 0.873 / 0.856 (4/5) |
+| B, either finding | 0.85 | 0.870 / 0.881 (5/5) | 0.861 / 0.885 (3/5) |
+| B, either finding | 0.875 | 0.888 / 0.841 (4/5) | 0.881 / 0.846 (4/5) |
+
+*Decision: rule A.* At 0.875, B raised endpoint-2 sensitivity by 0.0085 (0.8727 to 0.8812) and
+lowered specificity by 0.0101 (0.8557 to 0.8456), just past the 0.010 allowed. The call is on a
+knife edge and is recorded as such; the criterion is applied as written. Reported, not judged: B
+at 0.85 meets both targets on endpoint 2 (0.861 / 0.885), which A at 0.85 does not. Each run's
+frozen rule-A cutoff at 0.875 is in `exp_external/step1/external_cutoffs.csv` on the box (25 runs).
