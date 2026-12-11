@@ -7,6 +7,7 @@ reads them, without copying 10,000 images:
     <out>/images/<name>.<ext>          symlinks to the dataset's files
     <out>/resolution_information.csv   fundus,res  (mm per pixel, per image)
     <out>/name_map.csv                 automorph_name -> file, patient, camera
+    <out>/unreadable.csv               files that could not be decoded (not staged)
     <out>/Results/                     empty; AutoMorph writes here
 
 AutoMorph renames every image to ``name.split('.')[0] + '.png'``, so a file name
@@ -40,6 +41,21 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 def staged_name(file: str) -> str:
     stem, ext = os.path.splitext(os.path.basename(file))
     return re.sub(r"[^A-Za-z0-9_-]", "_", stem) + ext.lower()
+
+
+def readable_fov_width(path: str):
+    """(FOV width in pixels, None), or (nan, the error) when the file cannot be decoded.
+    A photo that cannot be decoded cannot be measured either; AutoMorph would stop on it.
+    Decoded strictly: dataset.py lets PIL pad truncated files with gray, so the flag is
+    switched off here, or a truncated photo would be staged and measured half blank."""
+    from PIL import ImageFile
+    flag, ImageFile.LOAD_TRUNCATED_IMAGES = ImageFile.LOAD_TRUNCATED_IMAGES, False
+    try:
+        return fov_width_px(path), None
+    except (OSError, SyntaxError, ValueError) as e:   # PIL: truncated / broken / not an image
+        return float("nan"), f"{type(e).__name__}: {e}"
+    finally:
+        ImageFile.LOAD_TRUNCATED_IMAGES = flag
 
 
 def fov_width_px(path: str) -> float:
@@ -84,16 +100,26 @@ def main(argv=None) -> int:
     out = os.path.abspath(a.out)
     os.makedirs(os.path.join(out, "images"), exist_ok=True)
     os.makedirs(os.path.join(out, "Results"), exist_ok=True)
-    res = []
+    res, bad = [], []
     for i, r in enumerate(df.itertuples()):
         dst = os.path.join(out, "images", r.automorph_name)
-        if not os.path.lexists(dst):
+        w, err = readable_fov_width(os.path.join(img_dir, r.file))
+        if err is not None:          # not staged; a link left by an earlier staging is removed
+            bad.append({"file": r.file, "error": err})
+            if os.path.lexists(dst):
+                os.remove(dst)
+        elif not os.path.lexists(dst):
             os.symlink(os.path.join(img_dir, r.file), dst)
-        w = fov_width_px(os.path.join(img_dir, r.file))
         res.append(a.fov_mm / w if w > 0 else np.nan)
         if i % 1000 == 0:
             print(f"  {i}/{len(df)}", flush=True)
     df["res_mm_per_px"] = res
+    pd.DataFrame(bad, columns=["file", "error"]).to_csv(os.path.join(out, "unreadable.csv"), index=False)
+    if bad:
+        print(f"[warn] {len(bad)} image(s) could not be decoded and are not staged (unreadable.csv):")
+        for b in bad[:10]:
+            print(f"         {b['file']}: {b['error']}")
+        df = df[~df["file"].isin({b["file"] for b in bad})].reset_index(drop=True)
     keep = [c for c in ("automorph_name", "file", "patient", "camera", "laterality", "res_mm_per_px")
             if c in df.columns]
     df[keep].to_csv(os.path.join(out, "name_map.csv"), index=False)

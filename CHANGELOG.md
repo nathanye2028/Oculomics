@@ -2,6 +2,11 @@
 
 All notable changes to this project. Dates are ISO; results referenced are in REPORT.md.
 
+## [Unreleased] — 2026-12-10 Fix: AutoMorph staging skips photos that cannot be decoded  (branch `disease/systemic-oculomics`)
+
+- `automorph_stage.py`: the first BRSET Canon staging on the box (job 5213736) stopped on one photo PIL could not decode (`OSError: broken data stream`). A photo that cannot be decoded is now left out of staging and listed with its error in `<out>/unreadable.csv`, and a link left by an earlier staging is removed. The decode is strict: `dataset.py` sets PIL's `LOAD_TRUNCATED_IMAGES`, which would have padded a truncated photo with gray and staged it half blank, so the flag is off during the check. An unstaged photo drops out of `vessel_associations.py` like an image AutoMorph rejects (the patient's other photos are kept), so the registered analysis is unchanged. `tests/test_automorph_stage.py` (3).
+- AutoMorph's own env needs `setuptools<81`: setuptools 82 removed `pkg_resources`, which `M2_lwnet_disc_cup/utils/paired_transforms_tv04.py` imports, and without it no `Disc_Features.csv` / `Macular_Features.csv` is written (smoke job 5199493; passed after the pin, job 5213696, column names as registered).
+
 ## [Unreleased] — 2026-11-28 Reach 2 on Slurm  (branch `disease/systemic-oculomics`)
 
 - `slurm/reach2.sh` (submitter, login node), `slurm/reach2_job.sbatch` (one step per job), `slurm/reach2_env.sh` (shared knobs). Cluster settings come from the untracked `~/Oculomics/slurm/settings.sh`. Steps: `tests`, `probe`, `cnn` (mBRSET and BRSET Canon CNN arrays, one task x fold per job, then `compare` with afterany), `age` (5 fold jobs in `~/oculomics-age`, then `age_pool` with afterok), `automorph` (stage + AutoMorph per dataset), `vessels`, `aireadi-inspect` / `aireadi`, `gpu|cpu <command>`, `status`. `all` wires them with dependencies. Age, AutoMorph and the vessel tests are refused until `vessel_prereg.json` is final, tracked and unedited. A second copy of a queued job is refused (`FORCE=1` overrides), and `DRY=1` prints the sbatch lines.
