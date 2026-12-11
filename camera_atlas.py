@@ -454,8 +454,42 @@ def ensemble_rows(a) -> List[dict]:
     return rows
 
 
+def referral_by_grade(a) -> pd.DataFrame:
+    """Share of patients referred at each run's shipped 0.85 cutoff, by the patient's worst
+    graded ICDR grade (atlas datasets): separates misses of severe disease from a grading
+    boundary at moderate NPDR. Mean over runs."""
+    from cv_verdict import weibull_cutoff
+    cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
+    cut = {k: weibull_cutoff(s[y == 1], 0.85) for k, (y, s) in validation_patients(cvp).items()}
+    rows = []
+    for d in DATASETS:
+        f = os.path.join(a.atlas, d, "scores.csv")
+        if not os.path.isfile(f):
+            continue
+        sc = pd.read_csv(f, dtype={"file": str, "patient": str})
+        grade = sc.assign(patient=sc["patient"].astype(str)).groupby("patient")["final_icdr"].max()
+        for c in [c for c in sc.columns if c.startswith("p_dr_referable__")]:
+            run = c.split("__", 1)[1]
+            per = patients(photo_rows(sc, sc[c].to_numpy(dtype=float)))
+            g = grade.reindex(per.index)
+            flag = per["score"].to_numpy(dtype=float) >= cut[run]
+            for gr in (0, 1, 2, 3, 4):
+                m = (g == gr).to_numpy()
+                if m.any():
+                    rows.append({"dataset": d, "run": run, "grade": gr, "patients": int(m.sum()),
+                                 "referred": float(flag[m].mean())})
+    r = pd.DataFrame(rows)
+    return r.groupby(["dataset", "grade"]).agg(patients=("patients", "first"),
+                                                referred=("referred", "mean")).reset_index()
+
+
 def cmd_extras(a) -> int:
     rng = np.random.default_rng(20261211)
+    os.makedirs(a.out, exist_ok=True)
+    bg = referral_by_grade(a)
+    bg.to_csv(os.path.join(a.out, "referral_by_grade.csv"), index=False)
+    print("REFERRED AT THE SHIPPED 0.85 CUTOFF, BY WORST ICDR GRADE (mean over runs)\n"
+          + bg.round(3).to_string(index=False) + "\n", flush=True)
     sets = per_patient_sets(a)
     rec = []
     for d, runs in sets.items():
@@ -476,7 +510,9 @@ def cmd_extras(a) -> int:
             "sens_em", "spec_em", "sens_rate", "spec_rate"]
     es = ens.groupby("dataset", sort=False)[[c for c in cols if c in ens.columns]].mean()
     with pd.option_context("display.width", 220, "display.max_columns", 40):
-        txt = "\n".join(["LOCAL RECALIBRATION (a site grades n of its referable patients and sets its own "
+        txt = "\n".join(["REFERRED AT THE SHIPPED 0.85 CUTOFF, BY WORST ICDR GRADE (mean over runs)",
+                         bg.round(3).to_string(index=False), "",
+                         "LOCAL RECALIBRATION (a site grades n of its referable patients and sets its own "
                          f"cutoff; mean over runs of {a.draws} draws)", rs.round(3).to_string(index=False), "",
                          "SEED-ENSEMBLE DEVICES (one per fold: mean of its five seeds; mean over folds)",
                          es.round(3).to_string()])
