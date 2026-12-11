@@ -125,3 +125,63 @@ def test_union_bound_holds_in_simulation():
             spec = (big_s[big_y == 0] < c).mean()
             fails += not (sens >= 0.85 and spec >= 0.825)
     assert fails / 300 <= 0.20
+
+
+# ---- planned looks (several decisions, one error budget) ----------------------------------- #
+
+def test_min_referable():
+    assert sc.min_referable() == ca.MIN_POS_FOR_GUARANTEE == 15
+    for d, n in ((0.05, 19), (0.10 / 3, 21), (0.05 / 2, 23)):
+        m = sc.min_referable(0.85, d)
+        assert m == n and sc.guaranteed_order(m, 0.85, d) == 1 and sc.guaranteed_order(m - 1, 0.85, d) == 0
+
+
+def test_a_plan_splits_the_budget():
+    s, y = sample(40, 400, sep=4.0)
+    one, plan = sc.calibrate(s, y), sc.calibrate(s, y, looks=3, look=1)
+    assert plan["confidence_sensitivity"] == pytest.approx(1 - 0.10 / 3)
+    assert plan["confidence_specificity"] == pytest.approx(1 - 0.10 / 3)
+    assert plan["cutoff"] == ca.tolerance_cutoff(s[y == 1], 0.85, 0.10 / 3)[0] <= one["cutoff"]
+    assert plan["specificity_lower_bound"] < one["specificity_lower_bound"]
+    with pytest.raises(ValueError):
+        sc.calibrate(s, y, looks=2, look=3)
+
+
+def test_twenty_referable_is_enough_for_one_look_not_for_a_third_of_the_budget():
+    s, y = sample(20, 400, sep=4.0)
+    assert sc.calibrate(s, y)["cutoff"] is not None
+    out = sc.calibrate(s, y, looks=3, look=1)
+    assert out["decision"] == "GRADE MORE" and out["more_referable_needed"] == 1
+
+
+def test_the_last_look_never_says_grade_more():
+    s, y = sample(9, 200, sep=4.0)
+    assert sc.calibrate(s, y, looks=3, look=2)["decision"] == "GRADE MORE"
+    last = sc.calibrate(s, y, looks=3, look=3)
+    assert last["decision"] == "NOT CERTIFIED" and "last look" in last["reason"]
+    assert sc.calibrate(s, y)["decision"] == "GRADE MORE"          # no plan: one decision, as before
+
+
+def test_cli_plan(tmp_path, capsys):
+    s, y = sample(12, 188, sep=4.0)
+    p = tmp_path / "site.csv"
+    pd.DataFrame({"score": s, "referable": y.astype(int)}).to_csv(p, index=False)
+    assert sc.main(["--patients", str(p), "--plan", "200,400", "--look", "1"]) == 0
+    text = capsys.readouterr().out
+    assert "look 1 of 2" in text and "next: grade up to 400 patients" in text
+    assert sc.main(["--patients", str(p)]) == 0
+    assert "declare a plan" in capsys.readouterr().out
+    for bad in (["--plan", "200,400"], ["--plan", "400,200", "--look", "1"], ["--plan", "200,400", "--look", "3"]):
+        with pytest.raises(SystemExit):
+            sc.main(["--patients", str(p), *bad])
+
+
+def test_a_planned_site_keeps_the_bound_on_a_camera_that_just_fails():
+    """Negatives N(0,1), referable N(1.8,1): at 85 % sensitivity specificity is 0.78, below the bar,
+    so every certification is a false one; a three-look plan keeps them under 0.20."""
+    rng = np.random.default_rng(11)
+    big_s, big_y = sample(1500, 6000, sep=1.8, seed=12)
+    out = sc.simulate_plan(big_y, big_s, (200, 400, 800), 150, rng, split=True)
+    assert out["draws"] == 150 and out["certified"] == out["certified_and_failing"] <= 0.20
+    assert 200 <= out["mean_graded"] <= 800
+    assert sc.simulate_plan(big_y, big_s, (400, 200), 5, rng)["draws"] == 0        # looks must increase

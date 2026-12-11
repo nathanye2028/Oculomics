@@ -26,16 +26,27 @@ The decision rule, fixed before it was simulated (``camera_atlas.site_protocol_v
 The cutoff uses only the referable patients, so the specificity bound is valid given it,
 and P(certified while failing a target) <= 0.10 + 0.10 = 0.20 on any camera (union bound;
 at most 0.112 in simulation). Otherwise the answer is GRADE MORE, with the shortfall, or
-NOT CERTIFIABLE when the observed specificity itself is below 0.825.
+NOT CERTIFIABLE when even the 90 % upper bound of specificity at the sample's own
+85 %-sensitivity point is below 0.825.
 
 The scores must be the device's patient scores: rule A, each eye's gradable photos
 averaged, the worse eye (``--photos`` computes it from photo rows). The sample must be a
 random draw from the site's screened patients; the guarantees assume it.
 
 The 0.20 bound holds for ONE decision. "Grade more and rerun" makes it sequential, and every
-rerun is another chance to certify a failing camera. A site should fix its sample size
-before grading (the cross-camera simulations suggest 200-800 patients, depending on the
-camera), or count each rerun against the error budget (e.g. two looks at delta 0.05 each).
+rerun is another chance to certify a failing camera. So a site that may need more than one
+look declares a PLAN before grading: the cumulative numbers of graded patients at which it
+will look (at most K looks), e.g. 200, 400, 800. Each look then spends an equal share of the
+budget, delta_sens / K and delta_spec / K (Bonferroni), and
+
+    python site_calibrate.py --patients sample_400.csv --plan 200,400,800 --look 2
+
+P(certified at any look while failing a target) <= delta_sens + delta_spec = 0.20 still holds,
+whatever happens between looks, provided the look points are fixed in advance (or depend only on
+how many referable patients have been graded) and the site stops at the first CERTIFIED or
+NOT CERTIFIABLE. Stopping early for NOT CERTIFIABLE never raises the risk. At the plan's last
+look the answer is CERTIFIED, NOT CERTIFIABLE or NOT CERTIFIED (plan used up); there is no
+"grade more". Without ``--plan`` the tool makes one decision (K = 1), as before.
 
 Worked examples on unseen cameras (one frozen device, fold 0 / seed 0, one random sample
 each; REPORT §10.21):
@@ -101,41 +112,66 @@ def guaranteed_order(n: int, target: float = TARGET_SENS, delta: float = DELTA_S
     return lo
 
 
+def min_referable(target: float = TARGET_SENS, delta: float = DELTA_SENS) -> int:
+    """The fewest referable patients for which the sensitivity guarantee exists (target**n <= delta):
+    15 at delta 0.10, 19 at 0.05, 21 at 0.10 / 3."""
+    n = max(1, int(math.ceil(math.log(delta) / math.log(target))) - 1)
+    while guaranteed_order(n, target, delta) < 1:
+        n += 1
+    return n
+
+
 def calibrate(score: np.ndarray, referable: np.ndarray, target_sens: float = TARGET_SENS,
               target_spec: float = TARGET_SPEC, delta_sens: float = DELTA_SENS,
-              delta_spec: float = DELTA_SPEC) -> Dict[str, object]:
-    """The decision for one site's graded sample (one score and one 0/1 grade per patient)."""
+              delta_spec: float = DELTA_SPEC, looks: int = 1, look: int = 1) -> Dict[str, object]:
+    """The decision for one site's graded sample (one score and one 0/1 grade per patient), at
+    look ``look`` of a plan of ``looks`` declared before grading; each look spends
+    delta_sens / looks and delta_spec / looks."""
+    if not 1 <= look <= looks:
+        raise ValueError(f"look {look} is outside a plan of {looks} look(s)")
+    ds, dp = delta_sens / looks, delta_spec / looks
+    last = look == looks and looks > 1
     s, y = np.asarray(score, dtype=float), np.asarray(referable, dtype=float)
     ok = np.isfinite(s) & np.isfinite(y)
     s, y = s[ok], y[ok].astype(int)
     pos, neg = s[y == 1], s[y == 0]
     n_pos, n_neg = len(pos), len(neg)
+    min_pos = min_referable(target_sens, ds)
     out: Dict[str, object] = {"graded": int(len(s)), "referable": n_pos, "non_referable": n_neg,
                               "referable_rate": float(n_pos / len(s)) if len(s) else float("nan"),
                               "target_sensitivity": target_sens, "target_specificity": target_spec,
-                              "confidence_sensitivity": 1 - delta_sens, "confidence_specificity": 1 - delta_spec}
-    if n_pos < MIN_POS_FOR_GUARANTEE:
-        rate = n_pos / len(s) if len(s) and n_pos else None
-        more = MIN_POS_FOR_GUARANTEE - n_pos
-        out.update(decision="GRADE MORE", cutoff=None,
-                   reason=f"{n_pos} referable patients graded; the sensitivity guarantee needs at least "
-                          f"{MIN_POS_FOR_GUARANTEE}",
-                   more_referable_needed=more,
-                   more_patients_needed_approx=(int(math.ceil(more / rate)) if rate else None))
+                              "looks": looks, "look": look,
+                              "confidence_sensitivity": 1 - ds, "confidence_specificity": 1 - dp}
+
+    def not_yet(reason: str, **more) -> Dict[str, object]:
+        if last:                                          # the plan is used up: no further look
+            out.update(decision="NOT CERTIFIED", reason=reason + f"; this was the plan's last look ({looks})")
+        else:
+            out.update(decision="GRADE MORE", reason=reason, **more)
         return out
-    c, guaranteed = tolerance_cutoff(pos, target_sens, delta_sens)
-    assert guaranteed                                   # n_pos >= 15 always admits the guarantee
+
+    if n_pos < min_pos:
+        out["cutoff"] = None
+        rate = n_pos / len(s) if len(s) and n_pos else None
+        more = min_pos - n_pos
+        return not_yet(f"{n_pos} referable patients graded; the sensitivity guarantee at "
+                       f"{1 - ds:.3f} confidence needs at least {min_pos}",
+                       more_referable_needed=more,
+                       more_patients_needed_approx=(int(math.ceil(more / rate)) if rate else None))
+    c, guaranteed = tolerance_cutoff(pos, target_sens, ds)
+    assert guaranteed                                   # n_pos >= min_pos always admits the guarantee
     k = int((neg < c).sum())
     spec = k / n_neg if n_neg else float("nan")
-    bound = spec_lower_bound(k, n_neg, delta_spec) if n_neg else 0.0
+    bound = spec_lower_bound(k, n_neg, dp) if n_neg else 0.0
     out.update(cutoff=float(c), sample_sensitivity=float((pos >= c).mean()),
                sample_specificity=float(spec), specificity_lower_bound=float(bound),
                referred_fraction=float((s >= c).mean()))
     if bound >= target_spec:
+        plan = f" over the plan's {looks} looks" if looks > 1 else ""
         out.update(decision="CERTIFIED",
-                   reason=f"P(sensitivity >= {target_sens}) >= {1 - delta_sens:.2f} at this cutoff, and specificity "
-                          f">= {target_spec} at {1 - delta_spec:.0%} confidence (lower bound {bound:.3f}); "
-                          f"P(certified while failing a target) <= {delta_sens + delta_spec:.2f}")
+                   reason=f"P(sensitivity >= {target_sens}) >= {1 - ds:.3f} at this cutoff, and specificity "
+                          f">= {target_spec} at {1 - dp:.1%} confidence (lower bound {bound:.3f}); "
+                          f"P(certified while failing a target) <= {delta_sens + delta_spec:.2f}{plan}")
         return out
     # Not certified. Is it the ranking, or the sample size? Judge the ranking at the cutoff the
     # sample estimates for the target sensitivity (Weibull position, no margin), with the
@@ -146,31 +182,73 @@ def calibrate(score: np.ndarray, referable: np.ndarray, target_sens: float = TAR
     c_hat = weibull_cutoff(pos, target_sens)
     k_hat = int((neg < c_hat).sum()) if n_neg else 0
     spec_hat = k_hat / n_neg if n_neg else float("nan")
-    upper = float(beta.ppf(1 - delta_spec, k_hat + 1, n_neg - k_hat)) if n_neg and k_hat < n_neg else 1.0
+    upper = float(beta.ppf(1 - dp, k_hat + 1, n_neg - k_hat)) if n_neg and k_hat < n_neg else 1.0
     out.update(point_cutoff=float(c_hat), point_specificity=float(spec_hat), point_specificity_upper=upper)
     if not n_neg or upper < target_spec:
         out.update(decision="NOT CERTIFIABLE",
                    reason=f"even at the cutoff this sample estimates for sensitivity {target_sens} (no margin), "
-                          f"specificity is {spec_hat:.3f} (its {1 - delta_spec:.0%} upper bound {upper:.3f} < "
+                          f"specificity is {spec_hat:.3f} (its {1 - dp:.1%} upper bound {upper:.3f} < "
                           f"{target_spec}): on this camera the ranking does not meet both targets, and grading "
                           f"more will not change that")
         return out
     rate = out["referable_rate"]
     if spec > target_spec:            # the bound is short only for want of non-referable patients
-        need = needed_negatives(spec, target_spec, delta_spec)
-        out.update(decision="GRADE MORE",
-                   reason=f"specificity {spec:.3f} in the sample, but its {1 - delta_spec:.0%} lower bound is "
-                          f"{bound:.3f} < {target_spec}",
-                   more_non_referable_needed=(need - n_neg) if need else None,
-                   more_patients_needed_approx=(int(math.ceil((need - n_neg) / (1 - rate))) if need else None))
-        return out
-    schedule = {int(N): guaranteed_order(int(N), target_sens, delta_sens) - 1 for N in (15, 20, 30, 50, 100, 200)}
-    out.update(decision="GRADE MORE",
-               reason=f"with {n_pos} referable patients the sensitivity guarantee lets the cutoff skip only the "
-                      f"{guaranteed_order(n_pos, target_sens, delta_sens) - 1} lowest referable score(s) (specificity "
-                      f"{spec:.3f} there); the ranking may have room (specificity {spec_hat:.3f}, upper bound "
-                      f"{upper:.3f}, at the 85 %-sensitivity point). Grade more patients and rerun",
-               guarantee_schedule=schedule)
+        need = needed_negatives(spec, target_spec, dp)
+        return not_yet(f"specificity {spec:.3f} in the sample, but its {1 - dp:.1%} lower bound is "
+                       f"{bound:.3f} < {target_spec}",
+                       more_non_referable_needed=(need - n_neg) if need else None,
+                       more_patients_needed_approx=(int(math.ceil((need - n_neg) / (1 - rate))) if need else None))
+    schedule = {int(N): guaranteed_order(int(N), target_sens, ds) - 1 for N in (15, 20, 30, 50, 100, 200)}
+    return not_yet(f"with {n_pos} referable patients the sensitivity guarantee lets the cutoff skip only the "
+                   f"{guaranteed_order(n_pos, target_sens, ds) - 1} lowest referable score(s) (specificity "
+                   f"{spec:.3f} there); the ranking may have room (specificity {spec_hat:.3f}, upper bound "
+                   f"{upper:.3f}, at the 85 %-sensitivity point)",
+                   guarantee_schedule=schedule)
+
+
+def simulate_plan(y: np.ndarray, s: np.ndarray, plan: Sequence[int], draws: int, rng: np.random.Generator,
+                  split: bool = True, **kw) -> Dict[str, object]:
+    """Sites drawn from one pool of patients (truth ``y``, rule-A score ``s``), each following
+    ``plan``: grade patients in random order and call ``calibrate`` at each cumulative count,
+    stopping at the first CERTIFIED or NOT CERTIFIABLE. ``split`` spends the error budget over the
+    plan's looks as declared; ``split=False`` reruns the single-decision rule at every look (the
+    misuse this module warns against). A certified cutoff is judged on the patients not graded.
+    Returns how often sites are certified, and certified while failing a target, and how many
+    patients they grade."""
+    from camera_atlas import sens_spec
+    y, s = np.asarray(y, dtype=int), np.asarray(s, dtype=float)
+    plan = [int(n) for n in plan]
+    if sorted(set(plan)) != plan or len(y) < plan[-1] + 30:
+        return {"plan": "/".join(map(str, plan)), "split": split, "draws": 0}
+    K = len(plan)
+    cert, fail, futile, graded, at = [], [], [], [], np.zeros(K)
+    se, sp = [], []
+    for _ in range(draws):
+        perm = rng.permutation(len(y))
+        res, n_used = None, plan[-1]
+        for k, n in enumerate(plan, 1):
+            pick = perm[:n]
+            res = calibrate(s[pick], y[pick], looks=K if split else 1, look=k if split else 1, **kw)
+            if res["decision"] in ("CERTIFIED", "NOT CERTIFIABLE"):
+                n_used = n
+                break
+        ok = res["decision"] == "CERTIFIED"
+        cert.append(ok); futile.append(res["decision"] == "NOT CERTIFIABLE"); graded.append(n_used)
+        if ok:
+            at[plan.index(n_used)] += 1
+            rest = perm[n_used:]
+            a, b = sens_spec(y[rest], s[rest], res["cutoff"])
+            se.append(a); sp.append(b)
+            fail.append(not (a >= kw.get("target_sens", TARGET_SENS) and b >= kw.get("target_spec", TARGET_SPEC)))
+        else:
+            fail.append(False)
+    out = {"plan": "/".join(map(str, plan)), "split": split, "draws": draws,
+           "certified": float(np.mean(cert)), "certified_and_failing": float(np.mean(fail)),
+           "not_certifiable": float(np.mean(futile)), "mean_graded": float(np.mean(graded)),
+           "both_if_certified": float(1 - np.sum(fail) / np.sum(cert)) if np.any(cert) else float("nan"),
+           "sens_if_certified": float(np.mean(se)) if se else float("nan"),
+           "spec_if_certified": float(np.mean(sp)) if sp else float("nan")}
+    out.update({f"certified_at_{n}": float(at[i] / draws) for i, n in enumerate(plan)})
     return out
 
 
@@ -188,7 +266,8 @@ def patients_from_photos(photos: pd.DataFrame) -> pd.DataFrame:
 
 
 def report(out: Dict[str, object]) -> str:
-    lines = [f"SITE CALIBRATION (protocol v2): {out['graded']} graded patients, {out['referable']} referable "
+    look = f", look {out['look']} of {out['looks']}" if out.get("looks", 1) > 1 else ""
+    lines = [f"SITE CALIBRATION (protocol v2{look}): {out['graded']} graded patients, {out['referable']} referable "
              f"({out['referable_rate']:.1%})", f"decision: {out['decision']}", f"  {out['reason']}"]
     if out.get("cutoff") is not None:
         lines.append(f"  cutoff {out['cutoff']:.4f}: in the sample sensitivity {out['sample_sensitivity']:.3f}, "
@@ -200,6 +279,11 @@ def report(out: Dict[str, object]) -> str:
     if out.get("guarantee_schedule"):
         lines.append("  referable patients graded -> lowest referable scores the cutoff may skip: "
                      + ", ".join(f"{n} -> {j}" for n, j in out["guarantee_schedule"].items()))
+    if out["decision"] == "GRADE MORE":
+        nxt = out.get("next_look_graded")
+        lines.append(f"  next: grade up to {nxt} patients in all and run look {out['look'] + 1}" if nxt else
+                     "  a rerun on more patients is a second look: declare a plan (--plan) before grading, or "
+                     "the 0.20 risk no longer holds")
     return "\n".join(lines)
 
 
@@ -210,8 +294,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     src.add_argument("--photos", help="the device's photo rows: patient, eye, gradable, p, truth")
     ap.add_argument("--score-col", default="score")
     ap.add_argument("--truth-col", default="referable")
+    ap.add_argument("--plan", help="the looks declared before grading: cumulative graded patients, e.g. 200,400,800")
+    ap.add_argument("--look", type=int, help="which look of --plan this is (1-based)")
     ap.add_argument("--json", help="also write the decision here")
     a = ap.parse_args(argv)
+    plan = None
+    if (a.plan is None) != (a.look is None):
+        ap.error("--plan and --look go together")
+    if a.plan is not None:
+        try:
+            plan = [int(x) for x in a.plan.split(",")]
+        except ValueError:
+            ap.error(f"--plan {a.plan!r}: give whole numbers separated by commas")
+        if len(plan) < 1 or any(n <= 0 for n in plan) or sorted(set(plan)) != plan:
+            ap.error(f"--plan {a.plan!r}: the looks must be increasing patient counts")
+        if not 1 <= a.look <= len(plan):
+            ap.error(f"--look {a.look} is outside a plan of {len(plan)} look(s)")
     if a.patients:
         t = pd.read_csv(a.patients)
         missing = {a.score_col, a.truth_col} - set(t.columns)
@@ -221,7 +319,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         per = patients_from_photos(pd.read_csv(a.photos))
         score, ref = per["score"].to_numpy(), per["referable"].to_numpy()
-    out = calibrate(score, ref)
+    out = calibrate(score, ref, looks=len(plan) if plan else 1, look=a.look or 1)
+    if plan:
+        out["plan"] = plan
+        if out["decision"] == "GRADE MORE":
+            out["next_look_graded"] = plan[a.look]
+        n_graded = len(score)
+        if abs(n_graded - plan[a.look - 1]) > 0.1 * plan[a.look - 1]:
+            print(f"[warn] {n_graded} graded rows at look {a.look}, the plan said {plan[a.look - 1]}: "
+                  f"the looks must be where the plan put them", file=sys.stderr)
     print(report(out))
     if a.json:
         with open(a.json, "w") as f:

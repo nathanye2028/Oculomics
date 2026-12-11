@@ -3114,3 +3114,22 @@ site's other patients):
 The DDR certification misses sensitivity by 0.001, which falls inside the guarantee's 10 % risk. The 0.20
 bound covers a single decision, and each "grade more and rerun" is another look: a site should fix its sample
 size in advance or count reruns against the error budget.
+
+**Planned looks (11 December, evening).** The tool's own "grade more" answer invites a rerun, and each rerun
+is another chance to certify a failing camera. `site_calibrate.py --plan 200,400,800 --look k` now lets a
+site declare its looks before grading: each look spends an equal share of the budget (delta_sens / K and
+delta_spec / K, Bonferroni), the site stops at the first CERTIFIED or NOT CERTIFIABLE, and the last look
+answers NOT CERTIFIED instead of "grade more". The union bound then covers every look together, so
+P(certified at any look while failing a target) <= 0.20 still holds, provided the look points are fixed in
+advance (or depend only on how many referable patients have been graded). A third of the budget needs 21
+referable patients per look instead of 15. Without `--plan` the tool makes one decision, as before.
+
+*Simulation, fixed before it ran* (`camera_atlas.py sequential`, `SEQUENTIAL_CONFIGS`; seed 20261215, 200
+draws per run, the 25 runs, every atlas dataset; judged on the patients not graded):
+- tabletop datasets: fixed 200, 400 and 800 (one look each), plan 400/800, plan 200/400/800, and "naive"
+  200/400/800 (the one-look rule rerun at each look, delta 0.10 every time);
+- the phone (257 patients per run): fixed 100 and 200, plan 100/200, naive 100/200.
+Reported, not judged: how often sites are certified, certified while failing (mean and worst run), refused
+as not certifiable, and how many patients they grade. Questions: how far the naive rerun raises false
+certification above the planned version, and what the three-look plan costs or saves against a fixed 800.
+Results to follow.

@@ -209,3 +209,22 @@ def test_protocol_v2_false_certification_is_bounded_on_a_hard_camera():
     good = np.r_[rng.normal(0, 1, 3000), rng.normal(4, 1, 1000)]
     g = ca.site_protocol_v2(y, good, 400, 100, rng)
     assert g["certified"] > 0.9 and g["both_if_certified"] > 0.85
+
+
+def test_sequential_runs_every_config_that_fits_the_pool(tmp_path, monkeypatch):
+    rng = np.random.default_rng(16)
+
+    def pool(n_neg, n_pos):
+        return pd.DataFrame({"truth": np.r_[np.zeros(n_neg), np.ones(n_pos)].astype(int),
+                             "score": np.r_[rng.normal(0, 1, n_neg), rng.normal(4, 1, n_pos)]})
+    sets = {"big": {"r0": pool(900, 100)}, "small": {"r0": pool(230, 27)}}
+    monkeypatch.setattr(ca, "per_patient_sets", lambda a: sets)
+    args = type("A", (), {"draws": 5, "out": str(tmp_path)})()
+    assert ca.cmd_sequential(args) == 0
+    res = pd.read_csv(tmp_path / "sequential_runs.csv")
+    fits = lambda n: {c for c, plan, _ in ca.SEQUENTIAL_CONFIGS if plan[-1] + 30 <= n}
+    assert set(res.loc[res["dataset"] == "big", "config"]) == fits(1000)
+    assert set(res.loc[res["dataset"] == "small", "config"]) == fits(257) == {"fixed 100", "fixed 200",
+                                                                             "plan 100/200", "naive 100/200"}
+    sm = pd.read_csv(tmp_path / "sequential.csv")
+    assert {"worst_run_failing", "mean_graded"} <= set(sm.columns) and (tmp_path / "sequential.txt").is_file()

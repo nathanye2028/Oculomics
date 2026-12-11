@@ -777,6 +777,51 @@ def cmd_protocol(a) -> int:
     return 0
 
 
+# Planned looks (``site_calibrate --plan``), fixed before the simulation ran (11 December 2026):
+# name -> (cumulative graded patients at each look, budget split over the looks?). "naive" reruns
+# the single-decision rule at every look, the misuse the plan replaces.
+SEQUENTIAL_CONFIGS = (
+    ("fixed 200", (200,), True), ("fixed 400", (400,), True), ("fixed 800", (800,), True),
+    ("plan 400/800", (400, 800), True), ("plan 200/400/800", (200, 400, 800), True),
+    ("naive 200/400/800", (200, 400, 800), False),
+    ("fixed 100", (100,), True), ("plan 100/200", (100, 200), True), ("naive 100/200", (100, 200), False),
+)
+
+
+def cmd_sequential(a) -> int:
+    """``site_calibrate.simulate_plan`` for every configuration, run and dataset (a configuration
+    is skipped where the pool is smaller than its last look plus 30)."""
+    from site_calibrate import simulate_plan
+    rng = np.random.default_rng(20261215)
+    rows = []
+    for d, runs in per_patient_sets(a).items():
+        for run, per in sorted(runs.items()):
+            y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
+            for name, plan, split in SEQUENTIAL_CONFIGS:
+                r = simulate_plan(y, s, plan, a.draws, rng, split=split)
+                if r.get("draws"):
+                    rows.append({"dataset": d, "run": run, "config": name, **r})
+    res = pd.DataFrame(rows)
+    os.makedirs(a.out, exist_ok=True)
+    res.to_csv(os.path.join(a.out, "sequential_runs.csv"), index=False)
+    order = {n: i for i, (n, _, _) in enumerate(SEQUENTIAL_CONFIGS)}
+    cols = ["certified", "certified_and_failing", "not_certifiable", "mean_graded", "both_if_certified",
+            "sens_if_certified", "spec_if_certified"]
+    sm = (res.groupby(["dataset", "config"])[cols].mean().reset_index()
+          .assign(_o=lambda f: f["config"].map(order)).sort_values(["dataset", "_o"]).drop(columns="_o"))
+    worst = res.groupby(["dataset", "config"])["certified_and_failing"].max().rename("worst_run_failing")
+    sm = sm.merge(worst.reset_index(), on=["dataset", "config"])
+    sm.to_csv(os.path.join(a.out, "sequential.csv"), index=False)
+    txt = ("SITE PROTOCOL v2 WITH PLANNED LOOKS (graded patients at each look; 'plan' splits delta_sens = "
+           "delta_spec = 0.10 evenly over the looks, 'naive' reruns the one-look rule; stop at the first "
+           f"CERTIFIED or NOT CERTIFIABLE; judged on the patients not graded; mean over runs of {a.draws} draws)\n"
+           + sm.round(3).to_string(index=False))
+    print(txt)
+    with open(os.path.join(a.out, "sequential.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 def cmd_guarantee(a) -> int:
     """guaranteed_recalibration for every run on every dataset."""
     rng = np.random.default_rng(20261213)
@@ -973,6 +1018,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     o.add_argument("--draws", type=int, default=200)
     o.add_argument("--version", type=int, choices=(1, 2), default=1)
     o.add_argument("--out", default="exp_atlas/protocol")
+    sq = sub.add_parser("sequential")
+    sq.add_argument("--atlas", default="exp_atlas")
+    sq.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    sq.add_argument("--draws", type=int, default=200)
+    sq.add_argument("--out", default="exp_atlas/sequential")
     k = sub.add_parser("collect")
     k.add_argument("--runs", required=True)
     k.add_argument("--mbrset-root", required=True)
@@ -985,6 +1035,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
             "guarantee": cmd_guarantee, "protocol": cmd_protocol, "compare": cmd_compare,
+            "sequential": cmd_sequential,
             "collect": cmd_collect, "score-phone": cmd_score_phone}[a.cmd](a)
 
 
