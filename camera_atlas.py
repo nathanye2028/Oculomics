@@ -777,6 +777,72 @@ def cmd_protocol(a) -> int:
     return 0
 
 
+def gating_rows(y_val: np.ndarray, s_val: np.ndarray, photos: pd.DataFrame) -> List[dict]:
+    """Does the device need its own quality gate? One run's photos (patient, eye, gradable,
+    truth, p) scored per patient (rule A) three ways at the run's shipped cutoff (Weibull,
+    0.85, on its phone validation patients, which keep the graders' gate):
+      label           only photos the graders called gradable count (the evaluation so far);
+      every photo     every photo counts (a device with no gate);
+      every, paired   every photo counts, on the patients the label arm scores.
+    Plus, per photo, how the DR score behaves on ungradable photos."""
+    from cv_verdict import weibull_cutoff
+    from metadata_model import _auc
+    c = weibull_cutoff(s_val[y_val == 1], 0.85)
+    lab = patients(photos)
+    every = patients(photos.assign(gradable=True))
+    arms = (("label", lab), ("every photo", every), ("every, paired", every.loc[every.index.intersection(lab.index)]))
+    n_all = int(photos.loc[photos["truth"].notna(), "patient"].nunique())
+    rows = []
+    for arm, per in arms:
+        y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
+        se, sp = sens_spec(y, s, c)
+        rows.append({"arm": arm, "patients": int(len(y)), "positives": int(y.sum()),
+                     "not_scored": n_all - int(len(y)) if arm != "every, paired" else float("nan"),
+                     "auroc": float(_auc(y, s)) if 0 < y.sum() < len(y) else float("nan"),
+                     "sens": se, "spec": sp, "referred": float((s >= c).mean())})
+    ph = photos[photos["truth"].notna()]
+    for t in (0, 1):
+        g = ph[ph["truth"] == t]
+        bad = ~g["gradable"].astype(bool)
+        rows.append({"arm": f"photos, truth {t}", "photos": int(len(g)), "ungradable": int(bad.sum()),
+                     "p_gradable": float(g.loc[~bad, "p"].mean()), "p_ungradable": float(g.loc[bad, "p"].mean()),
+                     "flagged_gradable": float((g.loc[~bad, "p"] >= c).mean()),
+                     "flagged_ungradable": float((g.loc[bad, "p"] >= c).mean()) if bad.any() else float("nan"),
+                     "auroc_p_for_ungradable": float(_auc(bad.to_numpy(dtype=int), g["p"].to_numpy(dtype=float)))
+                     if 0 < bad.sum() < len(g) else float("nan")})
+    return rows
+
+
+def cmd_gating(a) -> int:
+    """``gating_rows`` for every run, on its mBRSET test patients and on BRSET Nikon (the two
+    datasets with graders' quality labels)."""
+    cvp = pd.read_csv(a.cv_predictions, dtype={"file": str, "patient": str})
+    val = validation_patients(cvp)
+    rows = []
+    for run, g in cvp[cvp["part"] == "test"].groupby("run"):
+        k = run_key(run)
+        for r in gating_rows(*val[k], g[["patient", "eye", "gradable", "truth", "p"]]):
+            rows.append({"dataset": "mbrset_phone", "run": k, **r})
+    f = os.path.join(a.atlas, "brset_nikon", "scores.csv")
+    sc = pd.read_csv(f, dtype={"file": str, "patient": str})
+    for col in [c for c in sc.columns if c.startswith("p_dr_referable__")]:
+        k = col.split("__", 1)[1]
+        for r in gating_rows(*val[k], photo_rows(sc, sc[col].to_numpy(dtype=float))):
+            rows.append({"dataset": "brset_nikon", "run": k, **r})
+    res = pd.DataFrame(rows)
+    os.makedirs(a.out, exist_ok=True)
+    res.to_csv(os.path.join(a.out, "gating_runs.csv"), index=False)
+    sm = res.groupby(["dataset", "arm"], sort=False).mean(numeric_only=True).dropna(axis=1, how="all").reset_index()
+    sm.to_csv(os.path.join(a.out, "gating.csv"), index=False)
+    txt = ("DOES THE DEVICE NEED ITS OWN QUALITY GATE? (rule A at each run's shipped 0.85 cutoff; 'label' = only "
+           "photos graders called gradable count, 'every photo' = no gate; mean over the 25 runs)\n"
+           + sm.round(3).to_string(index=False))
+    print(txt)
+    with open(os.path.join(a.out, "gating.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 # Planned looks (``site_calibrate --plan``), fixed before the simulation ran (11 December 2026):
 # name -> (cumulative graded patients at each look, budget split over the looks?). "naive" reruns
 # the single-decision rule at every look, the misuse the plan replaces.
@@ -1018,6 +1084,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     o.add_argument("--draws", type=int, default=200)
     o.add_argument("--version", type=int, choices=(1, 2), default=1)
     o.add_argument("--out", default="exp_atlas/protocol")
+    gt = sub.add_parser("gating")
+    gt.add_argument("--atlas", default="exp_atlas")
+    gt.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    gt.add_argument("--out", default="exp_atlas/gating")
     sq = sub.add_parser("sequential")
     sq.add_argument("--atlas", default="exp_atlas")
     sq.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
@@ -1035,7 +1105,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
             "guarantee": cmd_guarantee, "protocol": cmd_protocol, "compare": cmd_compare,
-            "sequential": cmd_sequential,
+            "sequential": cmd_sequential, "gating": cmd_gating,
             "collect": cmd_collect, "score-phone": cmd_score_phone}[a.cmd](a)
 
 

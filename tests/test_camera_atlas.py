@@ -228,3 +228,20 @@ def test_sequential_runs_every_config_that_fits_the_pool(tmp_path, monkeypatch):
                                                                              "plan 100/200", "naive 100/200"}
     sm = pd.read_csv(tmp_path / "sequential.csv")
     assert {"worst_run_failing", "mean_graded"} <= set(sm.columns) and (tmp_path / "sequential.txt").is_file()
+
+
+def test_gating_rows_separates_the_arms():
+    # a: two gradable photos, non-referable. b: referable, its only gradable photo low, an
+    # ungradable photo high. c: no gradable photo (a retake under the label arm).
+    ph = pd.DataFrame({"patient": ["a", "a", "b", "b", "c"], "eye": ["L", "R", "L", "R", "L"],
+                       "gradable": [True, True, True, False, False], "truth": [0, 0, 1, 1, 0],
+                       "p": [0.1, 0.2, 0.3, 0.9, 0.8]})
+    y_val, s_val = np.r_[np.ones(20), np.zeros(20)], np.r_[np.linspace(0.5, 1, 20), np.linspace(0, 0.3, 20)]
+    rows = {r["arm"]: r for r in ca.gating_rows(y_val, s_val, ph)}
+    c = weibull_cutoff(s_val[y_val == 1], 0.85)
+    assert 0.3 < c < 0.8
+    assert rows["label"]["patients"] == 2 and rows["label"]["not_scored"] == 1 and rows["label"]["sens"] == 0.0
+    assert rows["every photo"]["patients"] == 3 and rows["every photo"]["sens"] == 1.0   # b's eyes: 0.3, 0.9
+    assert rows["every photo"]["spec"] == 0.5                                             # c flagged at 0.8
+    assert rows["every, paired"]["patients"] == 2 and rows["every, paired"]["spec"] == 1.0
+    assert rows["photos, truth 0"]["ungradable"] == 1 and rows["photos, truth 0"]["p_ungradable"] == 0.8
