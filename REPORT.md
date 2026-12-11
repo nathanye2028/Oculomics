@@ -2946,16 +2946,49 @@ handheld performance outside Brazil; that needs new handheld data.
 1. The author obtains the ADCIS release. (The "already seen" line was confirmed on 11 December
    2026, and the target was set to 0.85 the same day.)
 2. Code and tests:
-   - `external_once.py` (new): scores the 25 checkpoints through `patient_cutoff`'s
-     evaluation path, applies the frozen cutoffs, writes and hashes the predictions, then
-     computes the verdict. It reuses `score_once.py`'s ledger.
+   - `external_once.py` (done, commit 0d06303; `tests/test_external_once.py`, 13). It has
+     three commands:
+     - `counts` reads labels and pairing only.
+     - `manifest` hashes everything the look uses, and checks that the frozen cutoffs are
+       reproduced from the runs' validation scores.
+     - `look` re-verifies every hash and opens `score_once.py`'s ledger. It re-scores 64 mBRSET
+       photos against the runs' saved scores. It then scores every photo through the trainers'
+       evaluation path (`camera_atlas.score_frame`: `build_from_checkpoint`,
+       `MultiTargetDataset`, field-of-view crop, 512 px, deterministic) from a table with no
+       label values. It writes the predictions and enters their SHA-256 in the ledger, and only
+       then reads the label file.
+   - Dress rehearsal, 11 December (box job 5219743, a throwaway ledger, not Messidor-2): 40 DDR
+     photos posed as 20 exams. Counts, manifest (cutoffs reproduced to 1e-16), preflight, the look
+     and the refusal of a second look all ran. The scores matched the camera atlas's own DDR
+     scores to 4.2e-6, and the mBRSET check to 3.5e-6 (tolerance 1e-5; an H100, where earlier runs
+     gave 3e-8).
    - `external_cutoffs.py` (done, commits 04ee498 and 949fac0): each run's cutoff from its saved
      validation scores, plus Step 1.
-   - Tests: §10.19's rows are reproduced; exam pairing; retakes; the either-finding rule; the
-     ledger's refusal; predictions hashed before labels are read.
+   - Tests:
+     - §10.19's rows are reproduced (`tests/test_external_cutoffs.py`).
+     - Exam pairing in long and wide sheets, and photos matched by name.
+     - The scoring table carries no label value.
+     - Retakes, and the truths of both endpoints.
+     - Both rules, and the verdict arithmetic.
+     - Any changed hash refuses the look before the ledger is touched.
+     - A completed look refuses a second one, and a crashed look may be retried.
+     - Predictions are hashed before labels are read.
 3. The check, then Step 1. The rule is chosen. (Done 11 December: rule A, at either target.)
 4. The addendum is committed and pushed. Then the look: one GPU, 25 checkpoints x 1,748 photos,
    minutes.
+
+Commands, once the ADCIS release is on the box (from `~/Oculomics` at the registered commit):
+
+```
+python external_once.py counts --images <M2 images> --pairing <ADCIS sheet> --labels messidor_data.csv
+python external_once.py manifest --images <M2 images> --pairing <ADCIS sheet> --labels messidor_data.csv \
+    --checkpoints 'ck_cv_mixed/fold*/seed*.pt' --cutoffs exp_external/step1_t085/external_cutoffs.csv \
+    --cutoffs-all exp_external/step1_t085/cutoffs_all.csv --cv-predictions exp_cv/predictions.csv \
+    --runs . --mbrset-root /data/users4/nshaik3/Datasets/mBRSET --out exp_external/manifest.json
+#   -> the addendum: the counts, the manifest's SHA-256, the pairing and label hashes; commit, push
+python external_once.py look --manifest exp_external/manifest.json --manifest-sha256 <sha> --preflight
+python external_once.py look --manifest exp_external/manifest.json --manifest-sha256 <sha>
+```
 
 **Step 1, run 11 December 2026 (development; `external_cutoffs.py`, commit 04ee498).** The check
 passed: rule A, recomputed by the new code from §10.19's out-of-fold scores, reproduced the

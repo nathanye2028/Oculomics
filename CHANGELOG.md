@@ -42,6 +42,14 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-11 `external_once.py`: the once-only Messidor-2 look  (branch `retinareach`; not run on Messidor-2)
+
+- `external_once.py` (new; `tests/test_external_once.py`, 13) implements REPORT §10.20's look:
+  - `counts`: labels and pairing only.
+  - `manifest`: hashes the checkpoints, the frozen cutoffs, every top-level `*.py`, the image list, the pairing sheet, the label file and the validation files, and checks that the cutoffs are reproduced.
+  - `look`: refuses on any changed hash or a completed ledger entry; re-scores mBRSET against the saved scores; scores every photo from a label-free table; hashes the predictions into the ledger before reading labels; then computes the verdict, the reported rows, the AUROC, Original vs Extension, and a 2,000-resample bootstrap that re-places each cutoff on resampled validation patients.
+- Dress rehearsal on 40 DDR photos posing as 20 exams (box job 5219743, throwaway ledger): every step ran, scores matched the camera atlas to 4.2e-6, and a second look was refused. REPORT §10.20 lists the registration commands. Still needed: the ADCIS release (pairing sheet), the counts, and the addendum.
+
 ## [Unreleased] — 2026-12-11 Messidor-2 plan: target 0.85, "already seen" confirmed  (branch `retinareach`; still a draft)
 
 - REPORT §10.20 (draft pre-registration): the author set the validation target to 0.85, replacing the draft's 0.875, and confirmed that no Messidor-2 performance number from any model in the project has been seen. Reason for 0.85: on BRSET's Nikon camera (§10.21), cutoffs placed on phone patients over-refer, and 0.875 spends the specificity margin (runs meeting both targets: 20 vs 16 of 25). The cost: on mBRSET, rule A at 0.85 fell just short for IDx-DR's definition (0.844 / 0.904). Rule A at 0.875 is reported, not judged.
