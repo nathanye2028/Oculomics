@@ -42,6 +42,11 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-11 Can the device tell it is on an unfamiliar camera? No  (branch `retinareach`; development)
+
+- `camera_novelty.py` (new; `tests/test_camera_novelty.py`, 4), design and reading fixed before it ran (c769e10; job 5220014): the Mahalanobis distance of each fold's seed-0 trunk embedding to that fold's training photos, photo and site (10 or 25 photos) flags at the 99th percentile of validation. REPORT.md §10.21.
+- Result: it fails the reading (familiar sites <= 2 % flagged, unfamiliar >= 90 %, at 25 photos). Familiar phone sites 2.6 %; Nikon 34 %, DDR 28 %, APTOS 72 %; photo AUROC 0.66-0.73. The trunk's embedding hardly depends on the camera, which fits the ranking travelling; the cutoff shift is in calibration, which this distance does not see. A site's camera has to be declared, not detected.
+
 ## [Unreleased] — 2026-12-11 Site calibration with planned looks; a whole-cohort phone site; does the device need a quality gate?  (branch `retinareach`; development)
 
 REPORT.md §10.21, "Planned looks" and "Does the device need its own quality gate?".

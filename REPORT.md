@@ -3234,4 +3234,28 @@ sites. Judged on each fold's held-out phone and Canon test photos (familiar) and
 APTOS (unfamiliar; 3,000 photos each from DDR and APTOS, drawn at random); seed 20261216. Reading fixed
 beforehand: useful as a trigger if, at 25 photos, familiar sites are flagged at most 2 % of the time and
 every unfamiliar camera at least 90 %, in every fold. Nikon is the hard case: same dataset, clinic and
-graders as the Canon, a different camera. Results to follow.
+graders as the Canon, a different camera.
+
+*Result* (job 5220014; mean over the 5 folds, lowest fold in brackets):
+
+| photos from | median distance | photos flagged | AUROC against familiar photos | sites flagged, 10 photos | sites flagged, 25 photos |
+|---|---|---|---|---|---|
+| phone, held out (familiar) | 33.6 | 0.011 | | 0.029 | 0.026 |
+| Canon, held out (familiar) | 31.0 | 0.007 | | 0.002 | 0.001 |
+| BRSET Nikon | 38.4 | 0.007 | 0.687 | 0.080 (0.006) | 0.335 (0.019) |
+| DDR | 36.9 | 0.010 | 0.659 | 0.137 (0.066) | 0.282 (0.060) |
+| APTOS | 48.6 | 0.028 | 0.732 | 0.528 (0.422) | 0.720 (0.590) |
+
+- **It fails the reading on both counts.** At 25 photos, familiar phone sites were flagged 2.6 % of the time
+  (above 2 %), and the unfamiliar cameras 28-72 % (below 90 %; one fold flagged 2 % of Nikon sites).
+- **The trunk barely sees the camera.** Photo by photo, the distance separates unfamiliar from familiar
+  photos with AUROC 0.66-0.73, and unfamiliar photos are hardly more often outliers than familiar ones
+  (0.7-2.8 % flagged, against 0.7-1.1 %). Their typical distance is a little larger, which only shows when 25 photos are
+  pooled.
+- **Reading.** The trunk was trained with augmentations that mimic acquisition faults (colour, blur,
+  occlusion), and its embedding of a fundus photo hardly depends on which camera took it. That fits the
+  atlas: the ranking travels. The cutoff moves anyway, so the shift is in how the scores are calibrated,
+  which this distance does not see. Detecting a new camera would need a different signal; untested here:
+  image statistics such as colour and field-of-view shape, or a supervised camera probe (the trunk's
+  phone/tabletop probe called 0.997 of real phone photos handheld, but it knows only the cameras it was
+  trained on). Until then a site's camera has to be declared, not detected.

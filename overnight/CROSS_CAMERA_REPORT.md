@@ -463,7 +463,9 @@ labels after the primary is computed. The choice of target is the author's.
 
 1. **Detect a new camera automatically.** A camera probe on the trunk calls 0.997 of real phone photos
    handheld [REPORT.md:1023-1025]; an open-set detector on the embedding could tell the device it is on
-   an unfamiliar camera and must run the site protocol.
+   an unfamiliar camera and must run the site protocol. *Update, 11 December evening (REPORT §10.21):* tested as an
+   unsupervised distance on the trunk embedding, it does not work (AUROC 0.66-0.73 per photo; 28-72 % of
+   unfamiliar sites flagged at 25 photos); the trunk hardly sees the camera.
 2. **Sequential grading.** Grade until the version-2 bounds pass or a budget runs out, instead of a
    fixed n; with an alpha-spending rule the error control survives the repeated looks.
 3. **Train on public multi-camera sets** (DDR, APTOS, EyePACS) under the GDRBench domain-generalisation
