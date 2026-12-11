@@ -58,6 +58,13 @@ that over-refers, the 0.875 target spends the specificity margin; on one that co
 sensitivity binds. The atlas cannot tell which Messidor-2 will be; see the write-up's section 7 before
 registering.
 
-**Training on a third camera (`mixed+Nikon`, fold 0, seeds 0-4).** [PENDING]
-
-**Test-time augmentation (the four training flips).** [PENDING]
+**Three model-side changes, paired with the frozen runs.** (1) `mixed+Nikon`: the frozen recipe retrained
+on fold 0, seeds 0-4, with every BRSET Nikon patient added to the tabletop pool, everything else
+identical (array 5214144; evaluation 5214227). On DDR and APTOS, AUROC +0.001 / +0.004 and oracle
+specificity +0.003 / +0.004 (4/5 and 5/5 runs higher); the shipped cutoff referred more everywhere (DDR
+sensitivity 0.673 to 0.713, all 5 runs; specificity down about 0.01); nothing on the phone. (2)
+Test-time augmentation, the mean over the four training flips with cutoffs re-placed on augmented
+validation scores (job 5214251, 25 runs): AUROC +0.004 on the phone (20/25), DDR oracle specificity
++0.008 (25/25), operating points unchanged (DDR sensitivity 0.707 to 0.712). (3) Seed ensembles: AUROC
+about +0.007, operating point unchanged. Each nudges the ranking and none moves the shipped cutoff toward
+the right place on a new camera; the cutoff has to be set at the site.

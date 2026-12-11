@@ -8,4 +8,5 @@ No pre-registered bar judged; Messidor-2 untouched. REPORT.md §10.21; full writ
 - `external_cutoffs.py` (new; `tests/test_external_cutoffs.py`, 8): REPORT §10.20 Step 1. Reproduced §10.19 to 0.00003; kept rule A (B cost 0.0101 specificity at 0.875, against 0.010 allowed). Frozen cutoffs in `exp_external/step1/external_cutoffs.csv` on the box.
 - `automorph_stage.py` fix and the AutoMorph `setuptools<81` pin are on branch `disease/systemic-oculomics` (its CHANGELOG).
 - Overnight files: `overnight/ASSUMPTIONS.md`, `overnight/REVIEW.md`, `overnight/drafts/`, `overnight/factsheet_sources.md`, job scripts `overnight/*.sbatch`.
-- [PENDING: mixed+Nikon training result; test-time augmentation result.]
+- Model-side changes (development): a third training camera (`overnight/mixnikon.sbatch`, fold 0) and test-time augmentation (`camera_atlas.py --tta`, `overnight/tta.sbatch`) each raised ranking on the unseen cameras by 0.001-0.008 and left the shipped cutoff's operating point in place (DDR sensitivity 0.71 under every change).
+- Figure: `overnight/figures/atlas_operating_point.png` (`overnight/figures/make_atlas_figure.py`).
