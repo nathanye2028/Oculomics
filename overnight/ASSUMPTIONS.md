@@ -33,3 +33,13 @@ Each is a decision I made without asking, with the reason. Change any of them in
 15. **The protocol's parameters were fixed before its simulation ran** (commit 57e5ee4) and not tuned afterwards: a sensitivity guarantee at 90 % confidence (delta = 0.10) for sensitivity 0.85; the guarantee is used only when the graded sample holds at least 15 referable patients (the minimum for which the bound exists: 0.85^15 = 0.087 < 0.10), otherwise `rate` with the sample's referable rate; a camera is "certified" only if the sample's non-referable patients show specificity of at least 0.85, a 0.025 margin over the 0.825 bar. These are my choices; other margins are equally defensible.
 16. **The simulations treat each dataset as one site** and draw the graded sample at random from it, so they assume no drift over time and that graders agree with the dataset's labels.
 17. **The Nikon false-positive analysis uses BRSET's own finding columns** (vascular occlusion, haemorrhage, drusen, etc.) as recorded by BRSET's graders; I did not look at the photos.
+
+## Later decisions
+
+18. **Test-time augmentation = the four flips used in training** (none, horizontal, vertical, both; `dataset.py:307-308`), with each run's cutoff re-placed on augmented phone validation scores, as a device using it would ship. Rotations were not added because training did not use 90-degree rotations for this recipe [I did not verify every augmentation in the trainer; flips are certain].
+19. **Protocol version 2's error levels (0.10 for sensitivity, 0.10 for specificity) are my choice;** v2 was written after v1's results were seen, and the report says so.
+20. **The "overstate the referable rate by 20 %" rule (report §4.2) was chosen after seeing its table** and is labelled as a suggestion to test, not a result.
+21. **The final report lives at `overnight/CROSS_CAMERA_REPORT.md`,** not at the repo root, to keep tonight's work in one folder; REPORT.md got a short §10.21 pointing to it, and CHANGELOG.md an entry, both pushed to `retinareach`.
+22. **I recorded §10.20 Step 1's result in REPORT.md** (development data; rule A kept) and pushed it; §10.20 still says "not registered".
+23. **The figure uses the dataviz skill's validated palette** (blue `#257de0`, orange `#f47230`; the orange's low contrast on white is relieved by direct labels, a different marker shape and the report's tables).
+24. **The vessel study (Goal 2) was left running untouched;** it is outside tonight's task.
