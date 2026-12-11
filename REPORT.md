@@ -2813,7 +2813,7 @@ The summaries are in `exp_cv/` on the Mac (`cv_verdict.txt`, `cv_verdict.csv`,
 `cv_verdict_folds.csv`, `checks.csv`; ignored by git). The pooled photo-level `predictions.csv`
 stays on the lab box.
 
-### 10.20 DRAFT pre-registration: the frozen models on Messidor-2, the once-only external test (drafted 10 December 2026; not registered, nothing run)
+### 10.20 DRAFT pre-registration: the frozen models on Messidor-2, the once-only external test (drafted 10 December 2026, target set 11 December; not registered, no Messidor-2 photo scored)
 
 *Status: draft. It is registered by a dated addendum committed with the hashes below, after the
 steps marked "before registration" are done. Until then any part may change.*
@@ -2844,8 +2844,9 @@ recipe.
   them without referable DR. Patient-level counts need the pairing.
 - The 25 cross-validation runs' scores on mBRSET (§10.19) are opened. Here they are used only
   for development (Step 1).
-- *[Author to confirm before registration: no Messidor-2 performance number from any model in
-  this project has been seen.]*
+- Confirmed by the author on 11 December 2026: no Messidor-2 performance number from any model
+  in this project has been seen. The once-only ledger has no entry, and every script in the
+  project refuses Messidor-2.
 
 **Data (needs the author).** The official release from ADCIS (free for research and teaching
 under its licence; 874 exams, 1,748 photos). It has full-resolution originals (Messidor-Original:
@@ -2866,23 +2867,29 @@ of view, 512 px, deterministic). That path reproduced the runs' own test scores 
 
 - *A, DR only.* `patient_eye_mean` on `p_dr_referable`: each eye's gradable photos averaged,
   the worse eye. Referred at or above a cutoff at the Weibull position for validation
-  sensitivity 0.875 on the run's validation patients, truth = referable DR. This is §10.19's
-  0.875 row.
+  sensitivity 0.85 on the run's validation patients, truth = referable DR. This is §10.19's
+  primary rule.
 - *B, either finding.* Each eye's gradable photos averaged for each head. The eye's score is
   the larger of its mean DR score and its mean edema score, and the patient's is the worse eye.
-  The cutoff is at validation sensitivity 0.875 with truth = referable DR or edema. It targets
+  The cutoff is at validation sensitivity 0.85 with truth = referable DR or edema. It targets
   the edema-only patients that rule A missed in §10.19.
 - *Step 1, development, before registration.* On §10.19's out-of-fold scores, all 1,285 scored
-  patients, pooled as `cv_verdict.py` pools them, compute both rules at 0.875. Adopt B if its
+  patients, pooled as `cv_verdict.py` pools them, compute both rules at the target. Adopt B if its
   endpoint-2 mean sensitivity is higher than A's and its mean specificity is at most 0.010
   lower; otherwise adopt A. Both rules' Step 1 numbers go into the addendum as development
   results.
-- *Check first.* Rule A, computed by the new code on those scores, must reproduce §10.19's 0.875
-  row (0.882 / 0.852 for referable DR, 0.873 / 0.856 for IDx-DR's definition) before Step 1 is
-  read.
-- Why 0.875: the rule places its cutoff so that test sensitivity comes out near its target. At
-  0.85 that leaves no margin over the bar; at 0.875 it leaves about 0.025, and on mBRSET the cost
-  was specificity 0.852-0.856, still about 0.03 above 0.825.
+- *Check first.* Rule A, computed by the new code on those scores, must reproduce §10.19's
+  published rows at 0.85 and 0.875 (for example 0.854 / 0.900 and 0.844 / 0.904 at 0.85) before
+  Step 1 is read.
+- *Target: 0.85, the author's choice (11 December 2026).* The draft proposed 0.875. Its reason:
+  the rule places its cutoff so that test sensitivity comes out near its target, so 0.85 leaves
+  no margin over the bar. On mBRSET, rule A at 0.85 fell just short for IDx-DR's definition
+  (0.844 / 0.904), while 0.875 cleared both targets (0.873 / 0.856). The camera atlas (§10.21)
+  points the other way for a tabletop camera, and Messidor-2 is one. On BRSET's Nikon camera,
+  cutoffs placed on phone patients over-referred (rule A at 0.85: 0.956 / 0.863; at 0.875:
+  0.962 / 0.832). Runs meeting both targets fell from 20 to 16 of 25 at 0.875. So the extra
+  margin bought little sensitivity and spent the specificity margin. On DDR, sensitivity fell
+  well short of 0.85 at either target. Rule A at 0.875 is reported, not judged.
 
 **Endpoints.** Per patient (exam). A patient with no gradable photo is a retake, reported and not
 scored. Every run scores every Messidor-2 patient; there are no folds on Messidor-2.
@@ -2898,7 +2905,8 @@ scored. Every run scores every Messidor-2 patient; there are no folds on Messido
 - 95 % intervals from 2,000 bootstrap resamples of Messidor-2 patients and of each run's
   validation patients, with each cutoff re-placed (as §10.19's amendment).
 - Per run, and the number of runs meeting both targets.
-- The rule not adopted in Step 1, and §10.19's rule (A at 0.85), on the same scores.
+- Rule B at 0.85 (not adopted in Step 1), and rule A at 0.875 (the draft's target), on the same
+  scores.
 - The patient-level AUROC of the rule's score (ranking, no cutoff), mean over runs.
 - Messidor-Original and Messidor-Extension separately.
 - Precedent, not a bar: IDx-DR on Messidor-2 reached sensitivity 96.8 % (95 % CI 93.3-98.8) and
@@ -2935,16 +2943,17 @@ handheld performance outside Brazil; that needs new handheld data.
 
 **Before registration, in order.**
 
-1. The author obtains the ADCIS release and confirms the "already seen" line above.
+1. The author obtains the ADCIS release. (The "already seen" line was confirmed on 11 December
+   2026, and the target was set to 0.85 the same day.)
 2. Code and tests:
    - `external_once.py` (new): scores the 25 checkpoints through `patient_cutoff`'s
      evaluation path, applies the frozen cutoffs, writes and hashes the predictions, then
      computes the verdict. It reuses `score_once.py`'s ledger.
-   - `external_cutoffs.py` (new): each run's cutoff from its saved validation scores, plus
-     Step 1.
-   - Tests: §10.19's 0.875 row is reproduced; exam pairing; retakes; the either-finding rule;
-     the ledger's refusal; predictions hashed before labels are read.
-3. The check, then Step 1. The rule is chosen.
+   - `external_cutoffs.py` (done, commits 04ee498 and 949fac0): each run's cutoff from its saved
+     validation scores, plus Step 1.
+   - Tests: §10.19's rows are reproduced; exam pairing; retakes; the either-finding rule; the
+     ledger's refusal; predictions hashed before labels are read.
+3. The check, then Step 1. The rule is chosen. (Done 11 December: rule A, at either target.)
 4. The addendum is committed and pushed. Then the look: one GPU, 25 checkpoints x 1,748 photos,
    minutes.
 
@@ -2965,6 +2974,15 @@ lowered specificity by 0.0101 (0.8557 to 0.8456), just past the 0.010 allowed. T
 knife edge and is recorded as such; the criterion is applied as written. Reported, not judged: B
 at 0.85 meets both targets on endpoint 2 (0.861 / 0.885), which A at 0.85 does not. Each run's
 frozen rule-A cutoff at 0.875 is in `exp_external/step1/external_cutoffs.csv` on the box (25 runs).
+
+*Target set to 0.85; Step 1 rerun at 0.85, 11 December 2026 (`external_cutoffs.py --target 0.85`,
+commit 949fac0).* The check passed again (0.00003), and the rates are identical to the table
+above. The criterion again picks rule A. B would raise endpoint-2 sensitivity by 0.0175 (0.8435
+to 0.8610) and lower specificity by 0.0186 (0.9038 to 0.8852), beyond the 0.010 allowed. So the
+rule does not depend on the target. Rule A at 0.85 is §10.19's primary rule. The frozen cutoffs
+are rule A at 0.85: `exp_external/step1_t085/external_cutoffs.csv` on the box (25 runs; SHA-256
+`5d10129039297f1b38852ec065ca54fc56f6478afc597ca119ad02594acc58a6`). The 0.875 file in
+`exp_external/step1/` is superseded.
 
 ### 10.21 The frozen models on cameras they never saw, and how a new site should set its cutoff (11 December 2026; development, no bar judged)
 
@@ -3023,7 +3041,7 @@ the dataset's own sensitivity-0.85 cutoff):
 and 0.962 / 0.832 at 0.875 (20 and 16 runs meeting both); rule B adds no sensitivity. On a tabletop camera
 that over-refers, the 0.875 target spends the specificity margin; on one that compresses scores like DDR,
 sensitivity binds. The atlas cannot tell which Messidor-2 will be; see the write-up's section 7 before
-registering.
+registering. The author chose 0.85 on 11 December (§10.20).
 
 **Three model-side changes, paired with the frozen runs.** (1) `mixed+Nikon`: the frozen recipe retrained
 on fold 0, seeds 0-4, with every BRSET Nikon patient added to the tabletop pool, everything else

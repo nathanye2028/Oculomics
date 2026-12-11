@@ -42,6 +42,11 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-11 Messidor-2 plan: target 0.85, "already seen" confirmed  (branch `retinareach`; still a draft)
+
+- REPORT §10.20 (draft pre-registration): the author set the validation target to 0.85, replacing the draft's 0.875, and confirmed that no Messidor-2 performance number from any model in the project has been seen. Reason for 0.85: on BRSET's Nikon camera (§10.21), cutoffs placed on phone patients over-refer, and 0.875 spends the specificity margin (runs meeting both targets: 20 vs 16 of 25). The cost: on mBRSET, rule A at 0.85 fell just short for IDx-DR's definition (0.844 / 0.904). Rule A at 0.875 is reported, not judged.
+- `external_cutoffs.py --target` (default 0.85; commit 949fac0; `tests/test_external_cutoffs.py`, 9). Step 1 rerun at 0.85 on the box (`exp_external/step1_t085/`): the check passed again (0.00003); rule A again (B +0.0175 sensitivity, -0.0186 specificity, beyond 0.010). Frozen cutoffs: rule A at 0.85, 25 runs, SHA-256 `5d101290...58a6`. Before registration: the ADCIS release (pairing sheet), `external_once.py` and its tests, the patient counts and the addendum.
+
 ## [Unreleased] — 2026-12-11 Camera atlas and site calibration (development; overnight)  (branch `retinareach`)
 
 No pre-registered bar judged; Messidor-2 untouched. REPORT.md §10.21; full write-up `overnight/CROSS_CAMERA_REPORT.md`.
