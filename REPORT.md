@@ -2978,8 +2978,7 @@ source, is `overnight/CROSS_CAMERA_REPORT.md`.
 Nikon NF5050 camera (2,800 patients, the 10 also photographed on the Canon dropped), DDR (12,522 graded
 photos, China) and APTOS 2019 (3,662 photos, India) with the 25 cross-validation checkpoints (jobs
 5214139-5214141). Checks first: re-scoring 64 of fold 0's own mBRSET test photos matched the saved scores
-to 2.7e-8, and the analysis recomputed this section's predecessor's primary result exactly (0.8542 /
-0.9002). DDR and APTOS have no patient ids and are scored photo by photo. Each run keeps its shipped
+to 2.7e-8, and the analysis recomputed §10.19's primary result exactly (0.8542 / 0.9002). DDR and APTOS have no patient ids and are scored photo by photo. Each run keeps its shipped
 cutoff (Weibull position, validation sensitivity 0.85, on its own phone validation patients).
 
 **Results** (mean over 25 runs; sensitivity / specificity at the shipped cutoff; oracle = specificity at
