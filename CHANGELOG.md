@@ -2,6 +2,11 @@
 
 All notable changes to this project. Dates are ISO; results referenced are in REPORT.md.
 
+## [Unreleased] — 2026-12-11 AutoMorph's M3 feature step on many CPUs  (branch `disease/systemic-oculomics`)
+
+- `automorph_m3_parallel.py` (new; `tests/test_automorph_m3_parallel.py`, 6): AutoMorph's `run.sh` runs its six M3 scripts one after another in one process. On mBRSET that took 8.9 h for 2,512 photos (job 5213737), so BRSET Canon's 10,077 would need about 35-55 h after segmentation, close to the 3-day GPU-job limit. Each M3 script measures every photo on its own, so the runner splits the photos into shards, each a symlinked copy of the `Results/` folders that one script reads (skeleton and `_process` vessel maps from M2, `Disc_cup_results.csv`, `M0/crop_info.csv`), runs every (script, shard) pair as its own process, stacks each script's CSV and then runs AutoMorph's own `csv_merge.py`. AutoMorph's code and `Results/M0-M2` are only read; `--out` is required, so a check never writes into the dataset's folder.
+- Checked end to end on mBRSET (16 shards, 1.7 h, job 5216294): both `Disc_Features.csv` and `Macular_Features.csv` match AutoMorph's own (same 527 and 1,985 photos, same 73 columns, largest difference 1.8e-15, identical missing values). A first try built shards without the `_process` folders. AutoMorph caught every missing file in a bare `except` and wrote -1, so that run finished quickly with no error; the tests now check that photos with all their inputs are measured.
+
 ## [Unreleased] — 2026-12-10 Fix: AutoMorph staging skips photos that cannot be decoded  (branch `disease/systemic-oculomics`)
 
 - `automorph_stage.py`: the first BRSET Canon staging on the box (job 5213736) stopped on one photo PIL could not decode (`OSError: broken data stream`). A photo that cannot be decoded is now left out of staging and listed with its error in `<out>/unreadable.csv`, and a link left by an earlier staging is removed. The decode is strict: `dataset.py` sets PIL's `LOAD_TRUNCATED_IMAGES`, which would have padded a truncated photo with gray and staged it half blank, so the flag is off during the check. An unstaged photo drops out of `vessel_associations.py` like an image AutoMorph rejects (the patient's other photos are kept), so the registered analysis is unchanged. `tests/test_automorph_stage.py` (3).
