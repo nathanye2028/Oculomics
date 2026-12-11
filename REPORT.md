@@ -1000,3 +1000,85 @@ PY=<venv python> GPU=0 B=<BRSET root> M=<mBRSET root> bash run_probe_systemic.sh
 # outputs: exp_probe/mbrset/summary.md, exp_probe/brset_canon/summary.md;
 # the probe-vs-CNN comparison is step 5 of the job log
 ```
+
+## 12. Reach 2: the pre-registered age-gap and vessel tests (11 December 2026; branch `disease/systemic-oculomics`)
+
+The pre-registration is `vessel_prereg.json`, final, commit ab20336 (9 December). It has one amendment:
+`vessel_prereg_amendment1.md`, commit 9f03aca. That amendment was written and pushed at 14:43 EST on
+11 December, before any vessel test ran.
+
+### 12.1 The retinal age gap, BRSET Canon (run 11 December, 03:12 UTC)
+
+`vessel_associations.py --age-gap` ran without AutoMorph, because the age gap needs no vessel measurement.
+Results are in `exp_vessels/brset_agegap/` on the box.
+- **The gap:** cross-fitted and bias-corrected, from the age clock (`disease/retinal-age`,
+  `predictions_oof_medium_mix.csv`).
+- **Patients:** 5,141 patients have a gap, and 3,942 also have age, sex, diabetes and the label. 878
+  ungradable photos were dropped first, because they read older.
+- **Model:** covariates age + sex + diabetes; odds ratio per SD of the gap; Holm correction across the four
+  primaries.
+
+| Condition (self-reported) | Cases / patients | OR per SD [95 % CI] | p | Holm p |
+|---|---|---|---|---|
+| Hypertension | 1,632 / 3,942 | 1.063 [0.987, 1.145] | 0.107 | 0.427 |
+| Heart disease | 104 / 3,942 | 1.154 [0.920, 1.447] | 0.216 | 0.647 |
+| Dyslipidemia | 110 / 3,942 | 1.076 [0.873, 1.327] | 0.491 | 0.981 |
+| Brain disease, any | 61 / 3,942 | 1.089 [0.833, 1.423] | 0.533 | 0.981 |
+| Hypothyroidism (negative control) | 139 / 3,942 | 0.889 [0.733, 1.078] | 0.23 | — |
+
+**Reading.** No primary is significant, before or after correction. All four point estimates lean the
+expected way (an older-looking retina, more disease), and the negative control is null. Even the largest,
+heart disease, is only 1.023 per year of gap. So, beyond age, sex and diabetes, the retina's apparent age
+adds nothing detectable to these self-reported conditions in 3,942 Canon patients. The registered vessel job
+reruns these rows on the same patients; they do not depend on AutoMorph.
+
+### 12.2 AutoMorph, and amendment 1
+
+**Runs.**
+- **mBRSET:** job 5213737, AutoMorph as published, 13 h.
+- **BRSET Canon:** job 5213823 ran stages M0-M2 (preprocessing, quality, segmentation). Its last stage, M3
+  (the feature measurements), ran instead in job 5218793 with `automorph_m3_parallel.py`. That runner had
+  first reproduced AutoMorph's own mBRSET output to 1.8e-15 (job 5216294). The single-process M3 would have
+  run close to the job's 3-day limit.
+- **Fixes along the way:** the `setuptools<81` pin, and 4 undecodable BRSET photos skipped
+  (`automorph_stage.py`).
+
+**The problem.** The registered BRSET features, CRAE and CRVE (Knudtson) in zone B, exist only for photos
+whose disc segmentation passes AutoMorph's validity check.
+- On BRSET 7,589 of 10,074 macula-centred photos failed it. Only 1,832 of 5,410 patients (34 %) had any
+  zone-B photo, against 1,019 of 1,049 (97 %) on mBRSET.
+- The cause: AutoMorph's disc model also marks bright crescents on the rim of the circular field of view. Its
+  check counts every blob in the mask; the keep-two-largest step removes nothing. So a crescent stretches
+  the disc box across the image.
+- Contact sheets showed the true disc found correctly in every failed photo examined.
+
+**The amendment.** Before AutoMorph's disc and zone step, erase disc and cup blobs whose centroid lies
+beyond 0.40 × the mask width from its centre. AutoMorph's own code then runs unchanged.
+- The rule applies to both datasets.
+- The threshold was chosen from 0.38, 0.40 and 0.42 on disc-check outcomes alone, so it carries no
+  information about any vessel-disease association.
+- **Primary:** the registered tests on the amended outputs (`exp_vessels/`).
+- **Secondary, always reported alongside:** AutoMorph as first run (`exp_vessels_automorph_unmodified/`).
+
+**The amendment's checks** (`automorph_disc_rimfix.py`; jobs 5219041 and 5219042, then 5219393 for BRSET's M3):
+
+1. *Photos with nothing erased reproduce AutoMorph exactly:* **passed.** On BRSET, 1,804 photos and 32,100
+   zone images were byte-identical; on mBRSET, 2,428 photos and 43,080 images.
+2. *Their feature rows equal AutoMorph's own:* runs automatically when M3 finishes, and the tests are
+   submitted only if it passes (`gate_vessels.sh`).
+3. *Contact sheets of cleaned photos:* **passed**, with the cost the amendment disclosed.
+   - BRSET: the disc was found on the optic disc in all 24 photos. 23 have zone B; one has no cup detected.
+   - mBRSET: in 2 of 12 photos the optic disc itself sat at the field's edge and was erased. In 2 more, a
+     glare blob just inside the threshold still fails the check. These photos are missing, not mismeasured.
+
+**Effect on coverage** (photos with a valid disc, so zone B and C made):
+
+| | Before | After | Failed → valid | Valid → failed | Valid both, disc changed |
+|---|---|---|---|---|---|
+| BRSET Canon (10,077 photos) | 2,488 | 9,396 | 6,939 | 31 | 684 |
+| mBRSET (2,512 photos) | 2,397 | 2,417 | 41 | 21 | 0 |
+
+### 12.3 The vessel tests
+
+Results to follow. The gate submits both runs, primary and secondary, when the three M3 jobs finish and check
+2 passes.

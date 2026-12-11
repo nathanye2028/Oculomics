@@ -2,6 +2,11 @@
 
 All notable changes to this project. Dates are ISO; results referenced are in REPORT.md.
 
+## [Unreleased] — 2026-12-11 REPORT §12: the age gap (null), AutoMorph and amendment 1's checks  (branch `disease/systemic-oculomics`)
+
+- REPORT §12.1: the cross-fitted retinal age gap on BRSET Canon (3,942 patients). Every primary is null (hypertension OR/SD 1.063 [0.987, 1.145], Holm p 0.427), and the negative control is null.
+- REPORT §12.2: the AutoMorph runs, the rim-blob problem, amendment 1, checks 1 and 3 (passed; check 2 runs before the tests), and the coverage table (BRSET valid discs 2,488 to 9,396). §12.3, the vessel tests, follows when they finish.
+
 ## [Unreleased] — 2026-12-11 Amendment 1 to the vessel preregistration: rim blobs in AutoMorph's disc mask  (branch `disease/systemic-oculomics`)
 
 - `vessel_prereg_amendment1.md` (commit 9f03aca, pushed before any vessel test ran; `vessel_prereg.json` unchanged): on BRSET Canon, 7,589 of 10,074 macula-centred photos failed AutoMorph's disc check, so they had no zone B/C and no primary feature (CRAE/CRVE zone B). Only 1,832 of 5,410 patients had a zone-B photo; mBRSET 115 of 1,985 failed. The disc model also marks bright crescents on the field-of-view rim. AutoMorph's check counts every blob in the mask, because its keep-the-two-largest step removes nothing, so a crescent stretches the disc box across the image. Rule: erase disc/cup blobs centred beyond 0.40 x the mask width from its centre, then run AutoMorph's code unchanged, on both datasets. Primary = amended outputs (`exp_vessels/`); AutoMorph as first run reported alongside (`exp_vessels_automorph_unmodified/`).
