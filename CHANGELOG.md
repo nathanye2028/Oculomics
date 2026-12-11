@@ -42,6 +42,11 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-11 `site_calibrate.py`: a new site's cutoff from its own graded sample  (branch `retinareach`)
+
+- `site_calibrate.py` (new; `tests/test_site_calibrate.py`, 11) applies the cross-camera certification rule (v2) to one site's graded sample. It reuses `camera_atlas.tolerance_cutoff` and `spec_lower_bound` unchanged. Decisions: CERTIFIED; GRADE MORE (too few referable, a short specificity bound with the non-referable count needed, or the guarantee's schedule); NOT CERTIFIABLE only when specificity at the sample's 85 %-sensitivity point is confidently below 0.825. `--photos` computes rule A from photo rows.
+- Worked examples on atlas scores (REPORT §10.21): Nikon and DDR say grade more at 200 graded patients and certify at 400; APTOS certifies at 200. An earlier draft refused Nikon and DDR at 200 on point estimates; the examples caught it. The docstring states that each rerun is another look against the error budget.
+
 ## [Unreleased] — 2026-12-11 `external_once.py`: the once-only Messidor-2 look  (branch `retinareach`; not run on Messidor-2)
 
 - `external_once.py` (new; `tests/test_external_once.py`, 13) implements REPORT §10.20's look:

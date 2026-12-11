@@ -1,0 +1,127 @@
+"""site_calibrate.py: the certification rule applied to one site's graded sample."""
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import camera_atlas as ca  # noqa: E402
+import site_calibrate as sc  # noqa: E402
+
+
+def sample(n_pos, n_neg, sep, seed=0):
+    rng = np.random.default_rng(seed)
+    s = np.r_[rng.normal(sep, 1, n_pos), rng.normal(0, 1, n_neg)]
+    y = np.r_[np.ones(n_pos), np.zeros(n_neg)]
+    return s, y
+
+
+def test_certified_when_the_ranking_has_room():
+    s, y = sample(40, 400, sep=4.0)
+    out = sc.calibrate(s, y)
+    assert out["decision"] == "CERTIFIED"
+    assert out["cutoff"] == ca.tolerance_cutoff(s[y == 1], 0.85, 0.10)[0]       # the simulated rule, unchanged
+    assert out["specificity_lower_bound"] >= 0.825
+
+
+def test_too_few_referable_asks_for_more():
+    s, y = sample(9, 200, sep=4.0)
+    out = sc.calibrate(s, y)
+    assert out["decision"] == "GRADE MORE" and out["cutoff"] is None
+    assert out["more_referable_needed"] == 6
+    assert out["more_patients_needed_approx"] == int(np.ceil(6 / (9 / 209)))
+
+
+def test_bound_short_but_observed_spec_good_asks_for_negatives():
+    pos = np.linspace(1.0, 2.0, 20)
+    c = ca.tolerance_cutoff(pos, 0.85, 0.10)[0]
+    neg = np.r_[np.full(26, c - 1.0), np.full(4, c + 1.0)]          # specificity 26/30 = 0.867
+    s, y = np.r_[pos, neg], np.r_[np.ones(20), np.zeros(30)]
+    out = sc.calibrate(s, y)
+    assert out["decision"] == "GRADE MORE" and out["sample_specificity"] > 0.825
+    need = out["more_non_referable_needed"]
+    k = int(np.floor(out["sample_specificity"] * (30 + need)))
+    assert ca.spec_lower_bound(k, 30 + need) >= 0.825                          # enough
+    k1 = int(np.floor(out["sample_specificity"] * (30 + need - 1)))
+    assert ca.spec_lower_bound(k1, 30 + need - 1) < 0.825                      # and the fewest
+
+
+def test_poor_ranking_is_not_certifiable():
+    s, y = sample(60, 300, sep=0.8)
+    out = sc.calibrate(s, y)
+    assert out["decision"] == "NOT CERTIFIABLE" and out["point_specificity_upper"] < 0.825
+
+
+def test_one_low_referable_at_the_minimum_asks_for_more_not_refusal():
+    """With exactly 15 referable patients the guarantee allows only the LOWEST referable score; one
+    low-scoring referable patient then sinks specificity (BRSET Nikon, 200 graded, 11 December).
+    That is a sample-size problem, not the camera's: more referable patients move the cutoff up."""
+    pos = np.r_[-3.0, np.linspace(2.0, 4.0, 14)]
+    neg = np.random.default_rng(5).normal(0, 1, 185)
+    s, y = np.r_[pos, neg], np.r_[np.ones(15), np.zeros(185)]
+    out = sc.calibrate(s, y)
+    assert out["cutoff"] == -3.0 and out["sample_specificity"] < 0.825
+    assert out["decision"] == "GRADE MORE" and out["point_specificity"] > 0.825
+    assert out["guarantee_schedule"][15] == 0 and out["guarantee_schedule"][200] > 10
+
+
+def test_slightly_low_point_specificity_with_few_negatives_is_not_a_refusal():
+    """DDR, 200 graded, 11 December: specificity 0.814 at the 85 %-sensitivity point from ~100
+    non-referable patients; 400 graded certified. Sampling error, not the camera."""
+    pos = np.linspace(1.0, 3.0, 98)
+    c_hat = __import__("cv_verdict").weibull_cutoff(pos, 0.85)
+    neg = np.r_[np.full(83, c_hat - 1.0), np.full(19, c_hat + 0.5)]      # 83 / 102 = 0.814
+    s, y = np.r_[pos, neg], np.r_[np.ones(98), np.zeros(102)]
+    out = sc.calibrate(s, y)
+    assert abs(out["point_specificity"] - 83 / 102) < 1e-12 and out["point_specificity_upper"] > 0.825
+    assert out["decision"] == "GRADE MORE"
+
+
+def test_guaranteed_order_matches_the_atlas():
+    x = np.arange(1, 41, dtype=float)
+    for n in (15, 20, 40):
+        j = sc.guaranteed_order(n)
+        assert ca.tolerance_cutoff(x[:n], 0.85, 0.10)[0] == x[j - 1]
+    assert sc.guaranteed_order(14) == 0 and sc.guaranteed_order(15) == 1
+
+
+def test_needed_negatives():
+    assert sc.needed_negatives(0.80) is None
+    n = sc.needed_negatives(0.95)
+    assert ca.spec_lower_bound(int(np.floor(0.95 * n)), n) >= 0.825
+    assert ca.spec_lower_bound(int(np.floor(0.95 * (n - 1))), n - 1) < 0.825
+
+
+def test_photo_rows_use_rule_a(tmp_path):
+    # patient a: two photos of one eye (mean 0.6) and one of the other (0.2): rule A = 0.6
+    ph = pd.DataFrame({"patient": ["a", "a", "a", "b"], "eye": ["L", "L", "R", "L"],
+                       "gradable": [True, True, True, False], "p": [0.5, 0.7, 0.2, 0.9], "truth": [1, 1, 1, 0]})
+    per = sc.patients_from_photos(ph)
+    assert list(per.index) == ["a"] and per.loc["a", "score"] == pytest.approx(0.6)   # b has no gradable photo
+
+
+def test_cli(tmp_path, capsys):
+    s, y = sample(40, 400, sep=4.0)
+    p = tmp_path / "site.csv"
+    pd.DataFrame({"score": s, "referable": y.astype(int)}).to_csv(p, index=False)
+    assert sc.main(["--patients", str(p), "--json", str(tmp_path / "d.json")]) == 0
+    assert "decision: CERTIFIED" in capsys.readouterr().out and (tmp_path / "d.json").is_file()
+
+
+def test_union_bound_holds_in_simulation():
+    """Sites drawn from a camera whose true specificity at the guaranteed cutoff is near the bar:
+    certified-and-failing stays under 0.20."""
+    rng = np.random.default_rng(3)
+    big_s, big_y = sample(4000, 20000, sep=2.2, seed=4)
+    fails = 0
+    for _ in range(300):
+        pick = rng.choice(len(big_s), 400, replace=False)
+        out = sc.calibrate(big_s[pick], big_y[pick])
+        if out["decision"] == "CERTIFIED":
+            c = out["cutoff"]
+            sens = (big_s[big_y == 1] >= c).mean()
+            spec = (big_s[big_y == 0] < c).mean()
+            fails += not (sens >= 0.85 and spec >= 0.825)
+    assert fails / 300 <= 0.20

@@ -3086,3 +3086,31 @@ validation scores (job 5214251, 25 runs): AUROC +0.004 on the phone (20/25), DDR
 +0.008 (25/25), operating points unchanged (DDR sensitivity 0.707 to 0.712). (3) Seed ensembles: AUROC
 about +0.007, operating point unchanged. Each nudges the ranking and none moves the shipped cutoff toward
 the right place on a new camera; the cutoff has to be set at the site.
+
+**A tool for a new site: `site_calibrate.py` (11 December; `tests/test_site_calibrate.py`, 11).** It applies
+the certification rule (version 2) to one site's real graded sample instead of a simulation. The input is one
+device score (rule A) and one grade per randomly sampled patient. The output is the guaranteed cutoff and a
+decision:
+- **CERTIFIED:** P(sensitivity >= 0.85) >= 0.90, and specificity >= 0.825 at 90 % confidence.
+- **GRADE MORE:** fewer than 15 referable patients; or a specificity bound short only for want of
+  non-referable patients, with how many more are needed; or a guarantee still too coarse at this many
+  referable patients, with its schedule.
+- **NOT CERTIFIABLE:** only when specificity at the sample's own 85 %-sensitivity point is confidently (90 %
+  upper bound) below 0.825.
+
+The first version declared failure on the observed specificity alone. Worked examples on real atlas scores
+caught it: Nikon and DDR at 200 graded patients were refused, yet certified at 400. So the refusal now
+requires that upper bound.
+
+Worked examples (one device, fold 0 / seed 0, one random sample each; sensitivity / specificity on the
+site's other patients):
+
+| Camera | 200 graded | 400 graded | Shipped cutoff |
+|---|---|---|---|
+| BRSET Nikon | grade more (15 referable, one scoring low) | certified: 0.961 / 0.891 | 0.954 / 0.903 |
+| APTOS | certified: 0.912 / 0.905 | certified: 0.878 / 0.913 | 0.986 / 0.835 |
+| DDR | grade more | certified: 0.849 / 0.885 | 0.667 / 0.979 |
+
+The DDR certification misses sensitivity by 0.001, which falls inside the guarantee's 10 % risk. The 0.20
+bound covers a single decision, and each "grade more and rerun" is another look: a site should fix its sample
+size in advance or count reruns against the error budget.
