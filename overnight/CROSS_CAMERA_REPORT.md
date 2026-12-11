@@ -160,8 +160,8 @@ camera; the blue dots on the left scatter from 0.71 to 0.99.*
    0.707 to 0.607), because it put DDR's referable rate at 0.31 against a true 0.45. With the true rate,
    `rate` is close to uniform everywhere.
 4. **Ensembles buy ranking, not transfer.** A device averaging a fold's five seeds raised AUROC a little
-   (phone 0.947 to 0.954, DDR 0.938 to 0.945) and left the operating point in place (DDR sensitivity
-   0.713), for five times the compute.
+   (phone 0.947 to 0.954, DDR 0.938 to 0.945, Nikon and APTOS by 0.001-0.002) and left the operating
+   point in place (DDR sensitivity 0.713), for five times the compute.
 
 ### 3.4 Who is referred, and why
 
@@ -205,8 +205,8 @@ cutoff rule); "higher" counts the paired runs where the change gave the larger v
 **A third training camera (`mixed+Nikon`).** The frozen recipe retrained on fold 0, seeds 0-4, with every
 BRSET Nikon patient (5,663 photos, 2,997 patients) added to the tabletop pool; everything else
 byte-identical, trainer hash-checked (`overnight/mixnikon.sbatch`, array 5214144, 39-67 minutes per run;
-evaluation job 5214227). Nikon is no longer an unseen camera for this arm, so it is compared on DDR and
-APTOS:
+evaluation job 5214227). Nikon is no longer an unseen camera for this arm, so it is compared on the phone,
+DDR and APTOS:
 
 | | AUROC | oracle specificity | shipped cutoff, sensitivity | shipped cutoff, specificity |
 |---|---|---|---|---|
@@ -233,10 +233,11 @@ cutoff re-placed on augmented validation scores; `overnight/tta.sbatch`, job 521
 Augmentation gave the most consistent gains of the three (DDR's ranking improved in all 25 runs) for four
 times the inference cost, and again left the operating point where it was.
 
-**Seed ensembles** (section 3.3): AUROC up about 0.007, operating point unchanged, five times the compute.
+**Seed ensembles** (section 3.3): AUROC up by 0.001-0.007, operating point unchanged, five times the compute.
 
 The three changes agree: the frozen models' ranking can be nudged up by 0.001-0.008, and none of them
-moves the shipped cutoff toward the right place on a new camera. Model-side work alone will not solve the
+brings the shipped cutoff close to the right place on a new camera (the third camera moved DDR's
+sensitivity 0.04 the right way and APTOS's the wrong way). Model-side work alone will not solve the
 cross-camera problem; the cutoff has to be set at the site.
 
 ## 4. Re-setting the cutoff at a new site
