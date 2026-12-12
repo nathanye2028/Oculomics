@@ -843,6 +843,85 @@ def cmd_gating(a) -> int:
     return 0
 
 
+def ensemble_phone_pool(cvp: pd.DataFrame) -> pd.DataFrame:
+    """Every mBRSET patient once, scored by its test fold's seed ensemble (the mean of the five
+    seeds' photo scores), rule A within each fold, stacked; sorted by patient."""
+    cvp = cvp[cvp["part"] == "test"].assign(fold=cvp["run"].map(lambda r: int(re.search(r"fold(\d+)", r).group(1))))
+    keep = ["patient", "eye", "gradable", "truth"]
+    parts = []
+    for _, g in cvp.groupby("fold"):
+        p = g.groupby("file")["p"].mean()
+        first = g.drop_duplicates("file").set_index("file")[keep]
+        parts.append(patients(first.assign(p=p.reindex(first.index)).reset_index()))
+    per = pd.concat(parts)
+    if per.index.duplicated().any():
+        raise SystemExit("[fatal] a patient is a test patient of two folds")
+    return per.sort_index()
+
+
+def device_pools(atlas: str, cv_predictions: str) -> Dict[str, Dict[str, Dict[str, pd.DataFrame]]]:
+    """dataset -> device ('single', 'ensemble') -> pool key -> per-patient frame (truth, score).
+    Phone: the whole cohort per seed (single) or once (ensemble). Atlas datasets: every patient,
+    per run (single) or per fold (ensemble, the mean of the fold's five seeds' photo scores).
+    Pools of one dataset hold the same patients in the same order, so equal random draws pair them."""
+    cvp = pd.read_csv(cv_predictions, dtype={"file": str, "patient": str})
+    out = {"mbrset_phone_pooled": {"single": {k: v.sort_index() for k, v in pooled_phone_sets(cvp).items()},
+                                   "ensemble": {"all": ensemble_phone_pool(cvp)}}}
+    for d in DATASETS:
+        f = os.path.join(atlas, d, "scores.csv")
+        if not os.path.isfile(f):
+            continue
+        sc = pd.read_csv(f, dtype={"file": str, "patient": str})
+        cols = [c for c in sc.columns if c.startswith("p_dr_referable__")]
+        single = {c.split("__", 1)[1]: patients(photo_rows(sc, sc[c].to_numpy(dtype=float))) for c in cols}
+        folds = sorted({c.split("__", 1)[1].split("_")[0] for c in cols})
+        ens = {k: patients(photo_rows(sc, sc[[c for c in cols if c.split("__", 1)[1].startswith(k + "_")]]
+                                       .mean(axis=1).to_numpy(dtype=float))) for k in folds}
+        out[d] = {"single": single, "ensemble": ens}
+    return out
+
+
+def cmd_devices(a) -> int:
+    """The default site plan (``site_calibrate.DEFAULT_PLAN``), sites drawn with replacement and
+    judged on the whole pool, for four devices: one model, its fold's seed ensemble, and both
+    with test-time augmentation (``--tta-atlas``). Draw i of every pool of a dataset picks the
+    same patients, so devices are compared on the same simulated sites."""
+    from metadata_model import _auc
+    from patient_rule import threshold_at_sensitivity
+    from site_calibrate import DEFAULT_PLAN, simulate_plan
+    sources = {"": device_pools(a.atlas, a.cv_predictions)}
+    if a.tta_atlas:
+        sources["tta "] = device_pools(a.tta_atlas, os.path.join(a.tta_atlas, "phone", "predictions.csv"))
+    rows = []
+    for tag, pools in sources.items():
+        for d, devs in pools.items():
+            for dev, by_key in devs.items():
+                for key, per in sorted(by_key.items()):
+                    y, s = per["truth"].to_numpy(dtype=int), per["score"].to_numpy(dtype=float)
+                    rng = np.random.default_rng([20261217, DATASETS.index(d) + 1 if d in DATASETS else 0])
+                    r = simulate_plan(y, s, DEFAULT_PLAN, a.draws, rng, split=True, with_replacement=True)
+                    oc = threshold_at_sensitivity(y, s, 0.85)
+                    rows.append({"dataset": d, "device": tag + dev, "pool": key, "patients": int(len(y)),
+                                 "auroc": float(_auc(y, s)), "oracle_spec_0.85": float((s[y == 0] < oc).mean()), **r})
+    res = pd.DataFrame(rows)
+    os.makedirs(a.out, exist_ok=True)
+    res.to_csv(os.path.join(a.out, "devices_runs.csv"), index=False)
+    cols = ["auroc", "oracle_spec_0.85", "certified", "certified_and_failing", "not_certifiable", "mean_graded",
+            "both_if_certified", "sens_if_certified", "spec_if_certified"]
+    order = {k: i for i, k in enumerate(("single", "ensemble", "tta single", "tta ensemble"))}
+    sm = (res.groupby(["dataset", "device"])[cols].mean().reset_index()
+          .assign(_o=lambda f: f["device"].map(order)).sort_values(["dataset", "_o"]).drop(columns="_o"))
+    sm["pools"] = sm.apply(lambda r: int(((res["dataset"] == r["dataset"]) & (res["device"] == r["device"])).sum()), axis=1)
+    sm.to_csv(os.path.join(a.out, "devices.csv"), index=False)
+    txt = (f"DEVICES UNDER THE DEFAULT SITE PLAN {'/'.join(map(str, DEFAULT_PLAN))} (sites drawn with replacement, "
+           f"judged on the whole pool; {a.draws} draws per pool, the same patients drawn for every device; "
+           "mean over pools)\n" + sm.round(3).to_string(index=False))
+    print(txt)
+    with open(os.path.join(a.out, "devices.txt"), "w") as f:
+        f.write(txt + "\n")
+    return 0
+
+
 # Planned looks (``site_calibrate --plan``), fixed before the simulation ran (11 December 2026):
 # name -> (cumulative graded patients at each look, budget split over the looks?). "naive" reruns
 # the single-decision rule at every look, the misuse the plan replaces.
@@ -1111,6 +1190,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     gt.add_argument("--atlas", default="exp_atlas")
     gt.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
     gt.add_argument("--out", default="exp_atlas/gating")
+    dv = sub.add_parser("devices")
+    dv.add_argument("--atlas", default="exp_atlas")
+    dv.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
+    dv.add_argument("--tta-atlas", default=None, help="the TTA atlas (exp_atlas_tta, with phone/predictions.csv)")
+    dv.add_argument("--draws", type=int, default=1000)
+    dv.add_argument("--out", default="exp_atlas/devices")
     sq = sub.add_parser("sequential")
     sq.add_argument("--atlas", default="exp_atlas")
     sq.add_argument("--cv-predictions", default="exp_cv/predictions.csv")
@@ -1132,7 +1217,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     a = ap.parse_args(argv)
     return {"score": cmd_score, "analyze": cmd_analyze, "extras": cmd_extras, "budget": cmd_budget,
             "guarantee": cmd_guarantee, "protocol": cmd_protocol, "compare": cmd_compare,
-            "sequential": cmd_sequential, "gating": cmd_gating,
+            "sequential": cmd_sequential, "gating": cmd_gating, "devices": cmd_devices,
             "collect": cmd_collect, "score-phone": cmd_score_phone}[a.cmd](a)
 
 

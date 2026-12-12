@@ -262,3 +262,41 @@ def test_pooled_phone_sets_stack_the_folds_per_seed():
     bad = pd.concat([cvp, cvp.assign(run=cvp["run"].str.replace("fold1", "fold2"))])
     with pytest.raises(SystemExit):
         ca.pooled_phone_sets(bad)
+
+
+def test_devices_pairs_the_draws_and_averages_seeds(tmp_path, monkeypatch):
+    rng = np.random.default_rng(17)
+    n = 300
+    truth = (rng.random(n) < 0.3).astype(int)
+    p = np.clip(0.5 * truth + rng.normal(0.25, 0.15, n), 0, 1)
+    # phone: two folds x two seeds, every photo scored identically by both seeds
+    rows = []
+    for k in range(2):
+        for s in range(2):
+            for i in range(k * n // 2, (k + 1) * n // 2):
+                rows.append({"run": f"exp_cv_mixed/fold{k}/seed{s}", "part": "test", "file": f"{i}.1.jpg",
+                             "patient": f"p{i}", "eye": "L", "gradable": True, "truth": float(truth[i]), "p": p[i]})
+    cvp = tmp_path / "pred.csv"
+    pd.DataFrame(rows).to_csv(cvp, index=False)
+    atlas = tmp_path / "atlas"
+    (atlas / "brset_nikon").mkdir(parents=True)
+    pd.DataFrame({"file": [f"n{i}.jpg" for i in range(n)], "patient": [f"q{i}" for i in range(n)],
+                  "final_icdr": np.where(truth == 1, 2, 0), "laterality": "L", "final_quality": 1,
+                  "p_dr_referable__fold0_seed0": p, "p_dr_referable__fold0_seed1": p}).to_csv(
+        atlas / "brset_nikon" / "scores.csv", index=False)
+    pools = ca.device_pools(str(atlas), str(cvp))
+    ph = pools["mbrset_phone_pooled"]
+    assert sorted(ph["single"]) == ["seed0", "seed1"] and len(ph["ensemble"]["all"]) == n
+    assert list(ph["single"]["seed0"].index) == list(ph["ensemble"]["all"].index)
+    import site_calibrate as sc
+    monkeypatch.setattr(sc, "DEFAULT_PLAN", (100, 200))
+    args = type("A", (), {"atlas": str(atlas), "cv_predictions": str(cvp), "tta_atlas": None, "draws": 20,
+                          "out": str(tmp_path / "out")})()
+    assert ca.cmd_devices(args) == 0
+    res = pd.read_csv(tmp_path / "out" / "devices_runs.csv")
+    for d in ("mbrset_phone_pooled", "brset_nikon"):
+        r = res[res["dataset"] == d].set_index("device")
+        same = ["certified", "certified_and_failing", "mean_graded", "auroc"]
+        single = r.loc["single", same]
+        single = single.iloc[0] if isinstance(single, pd.DataFrame) else single
+        assert np.allclose(single.to_numpy(dtype=float), r.loc["ensemble", same].to_numpy(dtype=float), equal_nan=True)

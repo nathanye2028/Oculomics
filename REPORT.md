@@ -3268,3 +3268,16 @@ graders as the Canon, a different camera.
   image statistics such as colour and field-of-view shape, or a supervised camera probe (the trunk's
   phone/tabletop probe called 0.997 of real phone photos handheld, but it knows only the cameras it was
   trained on). Until then a site's camera has to be declared, not detected.
+
+**Does a better ranking buy certifications? (11 December, late evening; `camera_atlas.py devices`; design
+fixed before it ran.)** Under the shipped cutoff, ensembles and test-time augmentation nudged the ranking and
+left the operating point where it was. With the cutoff set at each site, a better ranking should instead show
+up as more certified sites and higher specificity at the certified cutoff. Devices: one model; its fold's
+seed ensemble (the mean of five models' photo scores, 5 forward passes per photo); test-time augmentation
+(the four training flips, 4 passes); both (20 passes). Each runs the default plan (400/800) on the phone
+(whole cohort: 5 seeds for the single model, 1 pool for the ensemble), Nikon, DDR and APTOS (per run, or
+per fold for the ensemble). Sites are drawn with replacement and judged on the whole pool, 1,000 draws per
+pool, and draw i of every pool of a dataset picks the same patients, so the devices are compared on the
+same simulated sites (seed 20261217). Reported, not judged: certification, certified-and-failing,
+specificity and sensitivity at the certified cutoff, patients graded, AUROC and oracle specificity. Results
+to follow.
