@@ -2,6 +2,24 @@
 
 All notable changes to this project. Dates are ISO; results referenced are in REPORT.md.
 
+## [Unreleased] — 2026-12-12 REPORT §12.3: the vessel tests  (branch `disease/systemic-oculomics`)
+
+- REPORT §12.3: the registered vessel tests.
+  - Jobs: 5223741 (primary, amended outputs) and 5223742 (AutoMorph as first run).
+  - Code b1b5334 (now 34f7661); pre-registration ab20336 (now 0bc0cfa).
+  - BRSET Canon hypertension and CRAE zone B pass: OR 0.856 per SD [0.783, 0.934], Holm p 0.001, with a null
+    CRAE negative control. AutoMorph as first run agrees: 0.800, Holm p 0.030.
+  - Heart disease and CRVE: null.
+  - The hypothyroidism control on CRVE is flagged (OR 0.805, p 0.030; 0.696 in the secondary).
+  - mBRSET hypertension: 0.851, Holm p 0.087, not significant.
+  - mBRSET nephropathy: 0.733, opposite to the registered direction, p 0.09.
+  - The age-gap rows reproduce §12.1.
+- REPORT §12.2: check 2 passed. The M3 job list now names 5220034 (mBRSET) and 5220314 (BRSET backup), both on
+  arctrdgn001.
+- REPORT §12 now gives the new commit IDs after the 12 December history rewrite: ab20336 → 0bc0cfa,
+  9f03aca → 401c460, b1b5334 → 34f7661. Job outputs and logs keep the old IDs; the full map is
+  `HISTORY_REWRITE_2026-12-12.md`.
+
 ## [Unreleased] — 2026-12-11 REPORT §12: the age gap (null), AutoMorph and amendment 1's checks  (branch `disease/systemic-oculomics`)
 
 - REPORT §12.1: the cross-fitted retinal age gap on BRSET Canon (3,942 patients). Every primary is null (hypertension OR/SD 1.063 [0.987, 1.145], Holm p 0.427), and the negative control is null.

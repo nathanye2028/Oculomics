@@ -1001,11 +1001,15 @@ PY=<venv python> GPU=0 B=<BRSET root> M=<mBRSET root> bash run_probe_systemic.sh
 # the probe-vs-CNN comparison is step 5 of the job log
 ```
 
-## 12. Reach 2: the pre-registered age-gap and vessel tests (11 December 2026; branch `disease/systemic-oculomics`)
+## 12. Reach 2: the pre-registered age-gap and vessel tests (11-12 December 2026; branch `disease/systemic-oculomics`)
 
 The pre-registration is `vessel_prereg.json`, final, commit ab20336 (9 December). It has one amendment:
 `vessel_prereg_amendment1.md`, commit 9f03aca. That amendment was written and pushed at 14:43 EST on
 11 December, before any vessel test ran.
+
+The branch's history was rewritten on 12 December to remove dataset photographs, so commits have new IDs:
+ab20336 is now 0bc0cfa, 9f03aca is now 401c460 and b1b5334 is now 34f7661. File contents are unchanged. Job
+outputs carry the old IDs. `HISTORY_REWRITE_2026-12-12.md` maps every old ID to its new one.
 
 ### 12.1 The retinal age gap, BRSET Canon (run 11 December, 03:12 UTC)
 
@@ -1060,12 +1064,21 @@ beyond 0.40 × the mask width from its centre. AutoMorph's own code then runs un
 - **Primary:** the registered tests on the amended outputs (`exp_vessels/`).
 - **Secondary, always reported alongside:** AutoMorph as first run (`exp_vessels_automorph_unmodified/`).
 
-**The amendment's checks** (`automorph_disc_rimfix.py`; jobs 5219041 and 5219042, then 5219393 for BRSET's M3):
+**The amendment's checks** (`automorph_disc_rimfix.py`). Jobs 5219041 (BRSET) and 5219042 (mBRSET) ran the
+amended disc step and check 1. The amended M3 runs then moved to arctrdgn001, where M3 runs 2-4 times faster than
+on the busy arctrddgxa001:
+- mBRSET's M3, inside 5219042, was cancelled and rerun as 5220034 (1.1 h).
+- For BRSET, a backup, 5220314 (4.6 h), finished before 5219393, which was then cancelled.
+- The inputs and code were the same in every run.
 
 1. *Photos with nothing erased reproduce AutoMorph exactly:* **passed.** On BRSET, 1,804 photos and 32,100
    zone images were byte-identical; on mBRSET, 2,428 photos and 43,080 images.
-2. *Their feature rows equal AutoMorph's own:* runs automatically when M3 finishes, and the tests are
-   submitted only if it passes (`gate_vessels.sh`).
+2. *Their feature rows equal AutoMorph's own:* **passed** (12 December, 06:35 UTC; the tests were submitted only
+   after it passed). For every photo with nothing erased, the feature rows match AutoMorph's to 2e-15, with
+   identical missing values.
+   - BRSET: 1,801 macula-centred and 3 disc-centred photos.
+   - mBRSET: 1,901 and 527.
+   - Patients with a CRAE zone B: BRSET 1,785 → 5,153 (33 % → 95 %); mBRSET 957 → 962.
 3. *Contact sheets of cleaned photos:* **passed**, with the cost the amendment disclosed.
    - BRSET: the disc was found on the optic disc in all 24 photos. 23 have zone B; one has no cup detected.
    - mBRSET: in 2 of 12 photos the optic disc itself sat at the field's edge and was erased. In 2 more, a
@@ -1078,7 +1091,83 @@ beyond 0.40 × the mask width from its centre. AutoMorph's own code then runs un
 | BRSET Canon (10,077 photos) | 2,488 | 9,396 | 6,939 | 31 | 684 |
 | mBRSET (2,512 photos) | 2,397 | 2,417 | 41 | 21 | 0 |
 
-### 12.3 The vessel tests
+### 12.3 The vessel tests (run 12 December, 06:35 UTC)
 
-Results to follow. The gate submits both runs, primary and secondary, when the three M3 jobs finish and check
-2 passes.
+**Runs.**
+- **Jobs:** 5223741 (primary: amended outputs, `exp_vessels/`) and 5223742 (secondary: AutoMorph as first
+  run, `exp_vessels_automorph_unmodified/`).
+- **Provenance:** code at b1b5334 (now 34f7661); both runs are stamped with pre-registration commit ab20336
+  (now 0bc0cfa).
+- **Rows run:** only the registered rows; `--exploratory` was off, so no other feature × disease pair has
+  been opened.
+- **Quality:** AutoMorph's M1 rule rejected 509 of 10,586 BRSET Canon images and 2,651 of 5,163 mBRSET
+  images (51 %).
+- **Units:** CRAE and CRVE are in µm, because AutoMorph scales each photo by its resolution. On BRSET one SD
+  is 20.0 µm (CRAE) and 25.5 µm (CRVE); on mBRSET, 21.1 µm and 33.8 µm.
+- **Model:** covariates as registered (BRSET age + sex + diabetes; mBRSET age + sex). Holm correction runs
+  across each dataset's two vessel primaries.
+
+**Primary (amended outputs).**
+
+| Dataset | Condition | Feature (expected direction) | Cases / patients | OR per SD [95 % CI] | p | Holm p |
+|---|---|---|---|---|---|---|
+| BRSET Canon | Hypertension | CRAE zone B (lower) | 1,582 / 3,844 | **0.856 [0.783, 0.934]** | 0.0005 | **0.001** |
+| BRSET Canon | Heart disease | CRVE zone B (higher) | 103 / 3,883 | 1.128 [0.906, 1.404] | 0.28 | 0.28 |
+| BRSET Canon | Hypothyroidism (negative control) | CRAE zone B | 139 / 3,844 | 0.937 [0.755, 1.162] | 0.55 | — |
+| BRSET Canon | Hypothyroidism (negative control) | CRVE zone B | 140 / 3,883 | 0.805 [0.662, 0.979] | 0.030 | — |
+| mBRSET (phone, all diabetic) | Hypertension | CRAE zone B (lower) | 665 / 952 | 0.851 [0.728, 0.995] | 0.043 | 0.087 |
+| mBRSET (phone, all diabetic) | Nephropathy | CRVE zone B (higher) | 32 / 970 | 0.733 [0.511, 1.051] | 0.091 | 0.091 |
+
+**Secondary (AutoMorph as first run).**
+
+| Dataset | Condition | Feature | Cases / patients | OR per SD [95 % CI] | p | Holm p |
+|---|---|---|---|---|---|---|
+| BRSET Canon | Hypertension | CRAE zone B | 437 / 1,324 | 0.800 [0.668, 0.958] | 0.015 | 0.030 |
+| BRSET Canon | Heart disease | CRVE zone B | 22 / 1,345 | 1.343 [0.830, 2.173] | 0.23 | 0.23 |
+| BRSET Canon | Hypothyroidism (negative control) | CRAE zone B | 39 / 1,324 | 0.969 [0.614, 1.529] | 0.89 | — |
+| BRSET Canon | Hypothyroidism (negative control) | CRVE zone B | 41 / 1,345 | 0.696 [0.488, 0.994] | 0.046 | — |
+| mBRSET | Hypertension | CRAE zone B | 661 / 947 | 0.852 [0.729, 0.997] | 0.046 | 0.093 |
+| mBRSET | Nephropathy | CRVE zone B | 32 / 965 | 0.725 [0.506, 1.039] | 0.079 | 0.093 |
+
+Both jobs also reran the BRSET age-gap rows. These use no AutoMorph measurement, and they match §12.1 in every
+printed digit.
+
+**Reading.**
+
+1. **BRSET Canon hypertension passes.** Narrower arterioles go with self-reported hypertension beyond age, sex
+   and diabetes: OR 0.856 per SD of CRAE, Holm p 0.001, in the registered direction.
+   - Its negative control is null (CRAE and hypothyroidism, OR 0.937, p 0.55).
+   - The secondary run agrees (0.800, Holm p 0.030). It uses only the third of patients that AutoMorph
+     measured as first run, so the result does not rest on amendment 1.
+   - This is the first pre-registered primary on this branch to pass.
+2. **The effect is small.** One SD here is about 20 µm, the unit of the cohort study the pre-registration cites.
+   - Ding et al. found OR 1.29 per 20 µm narrower for incident hypertension, about 0.78 per 20 µm wider.
+   - Here it is 0.86 per 20 µm wider: the same direction and somewhat weaker.
+   - The designs differ: prevalent, self-reported hypertension here; no adjustment for CRVE or blood pressure.
+   - It is a population-level association, far too weak to screen anyone with. This agrees with §11, where
+     photo-level models added almost nothing to the covariates for Canon hypertension.
+3. **The CRVE control is flagged.** Wider venules went with less hypothyroidism: OR 0.805 per SD, p 0.030, and
+   0.696, p 0.046, in the secondary run.
+   - The pre-registration expected no venular association.
+   - It said a control effect of about OR 1.25 per SD "flags confounding". This one is that size (1/0.805 =
+     1.24).
+   - It would not survive Holm across the two control rows (0.059), but the pre-registration set no
+     correction for controls, so it is reported as a flag.
+   - If it is real, something links CRVE to a diagnosis that should not move it. Candidates are treatment, a
+     measurement artifact, or a thyroid effect nobody has published; these data cannot tell which.
+   - No claim here rests on CRVE: its registered primary, heart disease, is null (OR 1.128, 103 cases).
+   - The control that guards the hypertension result, CRAE, is null.
+4. **mBRSET (phone) is not significant.** The hypertension estimate almost equals BRSET's (0.851 against
+   0.856), but on 952 patients its Holm p is 0.087.
+   - Nephropathy (32 cases) leans the opposite way to the registered direction, p 0.09.
+   - Every mBRSET patient is diabetic, a group the cited cohorts excluded.
+   - AutoMorph's quality rule rejected half of the phone photos.
+   - The phone result is consistent with the Canon one; it does not confirm it.
+
+**What it means for Reach 2.**
+- Of the eight registered primaries (two vessel tests per dataset, plus the age gap's four conditions on BRSET
+  Canon), one passes: arteriolar width measured by AutoMorph on Canon photos, with hypertension.
+- The retinal age gap adds nothing (§12.1).
+- The phone photos point the same way for hypertension but do not reach significance.
+- Measured blood pressure (AI-READI, to be registered separately) is the test that would show whether the
+  association holds without self-report.
