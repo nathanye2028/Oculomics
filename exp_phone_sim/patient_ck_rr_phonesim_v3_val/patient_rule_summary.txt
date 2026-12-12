@@ -1,0 +1,124 @@
+
+PER-PATIENT REFERRAL, referable DR in any eye (val split, seeds [0, 1, 2, 3, 4]; targets sens >= 0.85, spec >= 0.825; meet = seeds meeting both)
+rules: shipped = any gradable photo >= the image-level shipped threshold; any_patient = the same score, threshold re-set on tabletop-validation patients; eye_mean = each eye's photos averaged, the higher eye, threshold re-set the same way. Every threshold comes from the tabletop validation split. oracle_spec = specificity where this split's own patient ROC crosses sensitivity 0.85 (a ranking ceiling, not a device). referred = share of scored patients referred.
+IN-SAMPLE: on the val split the tabletop rows are the patients that set every threshold.
+
+--- canon_only ---
+  camera   protocol        rule  seeds  sensitivity  specificity  referred  oracle_spec  meet
+handheld calibrated     shipped      5        0.600        0.966     0.192        0.658     0
+handheld calibrated any_patient      5        0.517        0.991     0.150        0.658     0
+handheld calibrated    eye_mean      5        0.383        1.000     0.107        0.684     0
+handheld    trained     shipped      5        0.839        0.729     0.429        0.697     0
+handheld    trained any_patient      5        0.811        0.826     0.352        0.697     1
+handheld    trained    eye_mean      5        0.739        0.880     0.293        0.703     0
+tabletop calibrated     shipped      5        0.891        0.938     0.134        0.962     5
+tabletop calibrated any_patient      5        0.870        0.962     0.110        0.962     5
+tabletop calibrated    eye_mean      5        0.870        0.962     0.110        0.962     5
+tabletop    trained     shipped      5        0.891        0.944     0.128        0.954     5
+tabletop    trained any_patient      5        0.870        0.954     0.117        0.954     5
+tabletop    trained    eye_mean      5        0.870        0.954     0.117        0.954     5
+
+--- canon_phonesim ---
+  camera   protocol        rule  seeds  sensitivity  specificity  referred  oracle_spec  meet
+handheld calibrated     shipped      5        0.622        0.942     0.216        0.680     0
+handheld calibrated any_patient      5        0.556        0.985     0.166        0.680     0
+handheld calibrated    eye_mean      5        0.417        0.994     0.121        0.624     0
+handheld    trained     shipped      5        0.828        0.626     0.501        0.630     0
+handheld    trained any_patient      5        0.744        0.811     0.344        0.630     0
+handheld    trained    eye_mean      5        0.678        0.886     0.271        0.645     0
+tabletop calibrated     shipped      5        0.887        0.924     0.146        0.949     5
+tabletop calibrated any_patient      5        0.870        0.949     0.121        0.949     5
+tabletop calibrated    eye_mean      5        0.870        0.949     0.121        0.949     5
+tabletop    trained     shipped      5        0.891        0.923     0.147        0.946     5
+tabletop    trained any_patient      5        0.870        0.946     0.125        0.946     5
+tabletop    trained    eye_mean      5        0.870        0.946     0.125        0.946     5
+
+PAIRED: canon_phonesim minus canon_only, same seed and patients (count = seeds with both)
+                                sensitivity                     specificity                     oracle_spec                    
+                                       mean    min    max count        mean    min    max count        mean    min    max count
+camera   protocol   rule                                                                                                       
+tabletop trained    shipped           0.000 -0.022  0.022     5      -0.021 -0.045 -0.004     5      -0.008 -0.047  0.006     5
+                    any_patient       0.000  0.000  0.000     5      -0.008 -0.047  0.006     5      -0.008 -0.047  0.006     5
+                    eye_mean          0.000  0.000  0.000     5      -0.008 -0.047  0.006     5      -0.008 -0.047  0.006     5
+handheld trained    shipped          -0.011 -0.139  0.111     5      -0.103 -0.280  0.054     5      -0.067 -0.194  0.032     5
+                    any_patient      -0.067 -0.194  0.000     5      -0.015 -0.215  0.097     5      -0.067 -0.194  0.032     5
+                    eye_mean         -0.061 -0.111  0.028     5       0.006 -0.118  0.075     5      -0.058 -0.151  0.043     5
+tabletop calibrated shipped          -0.004 -0.043  0.022     5      -0.013 -0.021  0.008     5      -0.013 -0.035  0.010     5
+                    any_patient       0.000  0.000  0.000     5      -0.013 -0.035  0.010     5      -0.013 -0.035  0.010     5
+                    eye_mean          0.000  0.000  0.000     5      -0.013 -0.035  0.010     5      -0.013 -0.035  0.010     5
+handheld calibrated shipped           0.022 -0.056  0.083     5      -0.024 -0.118  0.075     5       0.022 -0.065  0.129     5
+                    any_patient       0.039 -0.139  0.139     5      -0.006 -0.022  0.011     5       0.022 -0.065  0.129     5
+                    eye_mean          0.033 -0.056  0.111     5      -0.006 -0.022  0.000     5      -0.060 -0.204  0.204     5
+
+ENSEMBLE OF SEEDS (val split): each photo's probability averaged over an arm's seeds (per camera, split and protocol), scored like one more seed -- its shipped threshold re-set the trainer's way on the averaged tabletop-validation photos (sensitivity 0.85), the patient rules as above. On the phone it runs every seed's network on each photo.
+image level: photos with a DR grade (the score stage's reading); ens = the ensemble, seeds = the mean over its seeds, best = the best seed on this split (picked on it, so optimistic); oracle = specificity at sensitivity 0.85 on this split's own labels.
+per patient: d_spec / d_oracle = the ensemble minus the mean over its seeds; meet = sensitivity >= 0.85 and specificity >= 0.825.
+IN-SAMPLE: on the val split the tabletop rows are the patients that set every threshold.
+
+--- canon_only: ensemble of seeds [0, 1, 2, 3, 4] ---
+image level
+  camera   protocol  auroc_ens  auroc_seeds  auroc_best  oracle_ens  oracle_seeds  oracle_best
+tabletop    trained      0.977        0.972       0.980       0.966         0.961        0.974
+tabletop calibrated      0.978        0.972       0.978       0.971         0.959        0.967
+handheld    trained      0.920        0.913       0.931       0.834         0.791        0.857
+handheld calibrated      0.910        0.895       0.920       0.810         0.740        0.860
+per patient
+  camera   protocol        rule  sensitivity  specificity  referred  oracle_spec  d_spec  d_oracle meet
+handheld calibrated     shipped        0.556        0.989     0.163        0.677   0.024     0.019   no
+handheld calibrated any_patient        0.528        0.989     0.155        0.677  -0.002     0.019   no
+handheld calibrated    eye_mean        0.417        1.000     0.116        0.591   0.000    -0.092   no
+handheld    trained     shipped        0.806        0.785     0.380        0.720   0.056     0.024   no
+handheld    trained any_patient        0.778        0.849     0.326        0.720   0.024     0.024   no
+handheld    trained    eye_mean        0.694        0.903     0.264        0.677   0.024    -0.026   no
+tabletop calibrated     shipped        0.913        0.955     0.120        0.967   0.017     0.005  yes
+tabletop calibrated any_patient        0.870        0.967     0.105        0.967   0.005     0.005  yes
+tabletop calibrated    eye_mean        0.870        0.967     0.105        0.967   0.005     0.005  yes
+tabletop    trained     shipped        0.891        0.949     0.124        0.961   0.005     0.007  yes
+tabletop    trained any_patient        0.870        0.961     0.111        0.961   0.007     0.007  yes
+tabletop    trained    eye_mean        0.870        0.961     0.111        0.961   0.007     0.007  yes
+
+--- canon_phonesim: ensemble of seeds [0, 1, 2, 3, 4] ---
+image level
+  camera   protocol  auroc_ens  auroc_seeds  auroc_best  oracle_ens  oracle_seeds  oracle_best
+tabletop    trained      0.972        0.971       0.976       0.951         0.948        0.966
+tabletop calibrated      0.979        0.971       0.976       0.955         0.950        0.964
+handheld    trained      0.918        0.909       0.914       0.784         0.764        0.784
+handheld calibrated      0.900        0.893       0.903       0.839         0.767        0.842
+per patient
+  camera   protocol        rule  sensitivity  specificity  referred  oracle_spec  d_spec  d_oracle meet
+handheld calibrated     shipped        0.583        0.968     0.186        0.710   0.026     0.030   no
+handheld calibrated any_patient        0.583        0.989     0.171        0.710   0.004     0.030   no
+handheld calibrated    eye_mean        0.444        0.989     0.132        0.656  -0.004     0.032   no
+handheld    trained     shipped        0.806        0.742     0.411        0.710   0.116     0.080   no
+handheld    trained any_patient        0.750        0.796     0.357        0.710  -0.015     0.080   no
+handheld    trained    eye_mean        0.750        0.860     0.310        0.688  -0.026     0.043   no
+tabletop calibrated     shipped        0.891        0.928     0.143        0.949   0.004    -0.001  yes
+tabletop calibrated any_patient        0.870        0.949     0.122        0.949  -0.001    -0.001  yes
+tabletop calibrated    eye_mean        0.870        0.949     0.122        0.949  -0.001    -0.001  yes
+tabletop    trained     shipped        0.891        0.930     0.141        0.938   0.007    -0.007  yes
+tabletop    trained any_patient        0.870        0.938     0.131        0.938  -0.007    -0.007  yes
+tabletop    trained    eye_mean        0.870        0.938     0.131        0.938  -0.007    -0.007  yes
+
+ENSEMBLE PAIRED: canon_phonesim minus canon_only, same patients
+image level
+                     auroc  oracle_spec
+camera   protocol                      
+tabletop trained    -0.005       -0.015
+         calibrated  0.001       -0.016
+handheld trained    -0.002       -0.049
+         calibrated -0.009        0.029
+per patient
+                                 sensitivity  specificity  oracle_spec
+camera   protocol   rule                                              
+tabletop trained    shipped            0.000       -0.018       -0.023
+                    any_patient        0.000       -0.023       -0.023
+                    eye_mean           0.000       -0.023       -0.023
+handheld trained    shipped            0.000       -0.043       -0.011
+                    any_patient       -0.028       -0.054       -0.011
+                    eye_mean           0.056       -0.043        0.011
+tabletop calibrated shipped           -0.022       -0.027       -0.018
+                    any_patient        0.000       -0.018       -0.018
+                    eye_mean           0.000       -0.018       -0.018
+handheld calibrated shipped            0.028       -0.022        0.032
+                    any_patient        0.056        0.000        0.032
+                    eye_mean           0.028       -0.011        0.065
