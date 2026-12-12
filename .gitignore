@@ -49,3 +49,8 @@ data/
 # Swift package build products (app/RetinaReachKit)
 .build/
 .swiftpm/
+
+# Never commit dataset photographs, per-image data or personal documents (history rewrite, 12 December 2026)
+fundus_samples/
+exp_retinal_age_v5/explain/
+Claude outputs/
