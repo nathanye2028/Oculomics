@@ -42,6 +42,11 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-11 Author's decisions: default site plan 400/800; the Messidor-2 look is run by the author  (branch `retinareach`)
+
+- `site_calibrate.py`: the default plan is now 400, 800 (`DEFAULT_PLAN`); `--look` is required unless `--plan none` (a single decision, the old behaviour). REPORT.md §10.21. Tests: 18.
+- REPORT.md §10.20: Claude prepares the Messidor-2 look up to and including `look --preflight` and stops; the author runs the look.
+
 ## [Unreleased] — 2026-12-11 Can the device tell it is on an unfamiliar camera? No  (branch `retinareach`; development)
 
 - `camera_novelty.py` (new; `tests/test_camera_novelty.py`, 4), design and reading fixed before it ran (c769e10; job 5220014): the Mahalanobis distance of each fold's seed-0 trunk embedding to that fold's training photos, photo and site (10 or 25 photos) flags at the 99th percentile of validation. REPORT.md §10.21.

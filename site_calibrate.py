@@ -11,8 +11,10 @@ with does not carry over (0.71 to 0.99 sensitivity across three unseen cameras).
 site runs the device on its own patients, has a RANDOM sample of them graded, and gives
 this script one score and one grade per graded patient:
 
-    python site_calibrate.py --patients site_sample.csv            # columns: score, referable
-    python site_calibrate.py --photos device_photos.csv            # patient, eye, gradable, p, truth
+    python site_calibrate.py --patients site_sample.csv --look 1   # columns: score, referable
+    python site_calibrate.py --photos device_photos.csv --look 1   # patient, eye, gradable, p, truth
+
+(the default plan, 400 then 800 graded patients; see below).
 
 The decision rule, fixed before it was simulated (``camera_atlas.site_protocol_v2``):
 
@@ -46,7 +48,11 @@ whatever happens between looks, provided the look points are fixed in advance (o
 how many referable patients have been graded) and the site stops at the first CERTIFIED or
 NOT CERTIFIABLE. Stopping early for NOT CERTIFIABLE never raises the risk. At the plan's last
 look the answer is CERTIFIED, NOT CERTIFIABLE or NOT CERTIFIED (plan used up); there is no
-"grade more". Without ``--plan`` the tool makes one decision (K = 1), as before.
+"grade more". ``--plan none`` makes one decision (K = 1), as the tool did before.
+
+The default plan is 400, 800 (two looks, delta 0.05 each), the author's choice of 11 December
+2026: grade 400 random patients and run ``--look 1``; unless that certifies or refuses, grade
+to 800 and run ``--look 2``. A site may declare another plan, before grading.
 
 Simulated on every atlas camera and a 1,285-patient phone site (REPORT §10.21, "Planned looks"): judged
 on the site's whole population, planned sites were certified while failing at most 0.052 of the time,
@@ -80,6 +86,7 @@ from camera_atlas import MIN_POS_FOR_GUARANTEE, spec_lower_bound, tolerance_cuto
 
 TARGET_SENS, TARGET_SPEC = 0.85, 0.825
 DELTA_SENS, DELTA_SPEC = 0.10, 0.10
+DEFAULT_PLAN = (400, 800)               # the author's choice, 11 December 2026 (REPORT §10.21)
 
 
 def needed_negatives(spec: float, target: float = TARGET_SPEC, delta: float = DELTA_SPEC,
@@ -303,14 +310,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     src.add_argument("--photos", help="the device's photo rows: patient, eye, gradable, p, truth")
     ap.add_argument("--score-col", default="score")
     ap.add_argument("--truth-col", default="referable")
-    ap.add_argument("--plan", help="the looks declared before grading: cumulative graded patients, e.g. 200,400,800")
-    ap.add_argument("--look", type=int, help="which look of --plan this is (1-based)")
+    ap.add_argument("--plan", default=",".join(map(str, DEFAULT_PLAN)),
+                    help="the looks declared before grading, as cumulative graded patients (default "
+                         f"{','.join(map(str, DEFAULT_PLAN))}); 'none' for a single decision")
+    ap.add_argument("--look", type=int, help="which look of --plan this is (1-based); required unless --plan none")
     ap.add_argument("--json", help="also write the decision here")
     a = ap.parse_args(argv)
     plan = None
-    if (a.plan is None) != (a.look is None):
-        ap.error("--plan and --look go together")
-    if a.plan is not None:
+    if a.plan.strip().lower() == "none":
+        if a.look is not None:
+            ap.error("--look needs a plan; --plan none makes a single decision")
+    elif a.look is None:
+        ap.error(f"--look is required: which look of the plan {a.plan} is this? (--plan none for a single decision)")
+    else:
         try:
             plan = [int(x) for x in a.plan.split(",")]
         except ValueError:

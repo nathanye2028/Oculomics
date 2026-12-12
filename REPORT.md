@@ -2990,6 +2990,10 @@ python external_once.py look --manifest exp_external/manifest.json --manifest-sh
 python external_once.py look --manifest exp_external/manifest.json --manifest-sha256 <sha>
 ```
 
+Who runs what (the author's decision, 11 December 2026): Claude prepares everything up to and including the
+preflight (counts, manifest, the addendum with the manifest's hash, the push, `look --preflight`) and stops
+there. The look itself, the last command above, is run by the author.
+
 **Step 1, run 11 December 2026 (development; `external_cutoffs.py`, commit 04ee498).** The check
 passed: rule A, recomputed by the new code from §10.19's out-of-fold scores, reproduced the
 published rows to 0.00003. Mean over seeds of the fold-pooled rates, 1,285 scored patients (299
@@ -3189,6 +3193,11 @@ and the single phone fold are in `exp_atlas/sequential*/sequential.txt` on the b
   against 95 %, DDR 41 % against 66 %, the phone 52 % against 85 %. Two looks (400/800) sit in between (Nikon
   89 % after 625 patients, the phone 66 % after 695). The choice is grading against the chance of
   certification, and it is the site's to make before grading.
+- **Default plan: 400/800 (the author's choice, 11 December 2026).** Against a fixed 800 it halves the false
+  certifications judged exactly (Nikon 0.031 against 0.057, the phone 0.052 against 0.085) and grades
+  625-710 patients on average on the cameras that need the second look, at the price of some certifications
+  (Nikon 89 % against 95 %, the phone 66 % against 85 %). `site_calibrate.py` uses it unless told otherwise:
+  `--look 1` after 400 graded patients, `--look 2` after 800; `--plan none` makes a single decision.
 - **The phone can now be judged.** On a phone site of the whole cohort (1,285 patients: the 1,291 less the 6
   with no gradable photo; pool AUROC 0.942-0.953 by seed), a fixed 800
   graded certifies 75-85 % of sites, and 89 % of the certified ones meet both targets, judged exactly. That is

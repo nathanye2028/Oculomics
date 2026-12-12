@@ -106,8 +106,9 @@ def test_cli(tmp_path, capsys):
     s, y = sample(40, 400, sep=4.0)
     p = tmp_path / "site.csv"
     pd.DataFrame({"score": s, "referable": y.astype(int)}).to_csv(p, index=False)
-    assert sc.main(["--patients", str(p), "--json", str(tmp_path / "d.json")]) == 0
-    assert "decision: CERTIFIED" in capsys.readouterr().out and (tmp_path / "d.json").is_file()
+    assert sc.main(["--patients", str(p), "--look", "1", "--json", str(tmp_path / "d.json")]) == 0
+    text = capsys.readouterr().out
+    assert "decision: CERTIFIED" in text and "look 1 of 2" in text and (tmp_path / "d.json").is_file()
 
 
 def test_union_bound_holds_in_simulation():
@@ -169,9 +170,13 @@ def test_cli_plan(tmp_path, capsys):
     assert sc.main(["--patients", str(p), "--plan", "200,400", "--look", "1"]) == 0
     text = capsys.readouterr().out
     assert "look 1 of 2" in text and "next: grade up to 400 patients" in text
-    assert sc.main(["--patients", str(p)]) == 0
+    assert sc.main(["--patients", str(p), "--look", "1"]) == 0                       # the default plan
+    assert "look 1 of 2" in (text := capsys.readouterr().out) and "next: grade up to 800 patients" in text
+    assert sc.DEFAULT_PLAN == (400, 800)
+    assert sc.main(["--patients", str(p), "--plan", "none"]) == 0
     assert "declare a plan" in capsys.readouterr().out
-    for bad in (["--plan", "200,400"], ["--plan", "400,200", "--look", "1"], ["--plan", "200,400", "--look", "3"]):
+    for bad in ([], ["--plan", "200,400"], ["--plan", "400,200", "--look", "1"], ["--plan", "200,400", "--look", "3"],
+                ["--plan", "none", "--look", "1"]):
         with pytest.raises(SystemExit):
             sc.main(["--patients", str(p), *bad])
 
