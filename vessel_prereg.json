@@ -1,0 +1,80 @@
+{
+  "_read_me": [
+    "Pre-registration of the vessel-measurement and retinal-age-gap tests run by vessel_associations.py.",
+    "It is registered by setting status to 'final', setting 'dated' to the day of the commit, and committing",
+    "it before any AutoMorph measurement or cross-fitted age prediction is opened. vessel_associations.py",
+    "refuses a draft or an uncommitted copy and stamps every output with this file's commit hash and date.",
+    "One primary feature per disease, from the published studies cited in 'source'. Holm adjustment across",
+    "the primary tests of each dataset and analysis. Every other feature x disease pair is exploratory:",
+    "printed only with --exploratory, BH-corrected, and never the headline.",
+    "Allowed after registration: fixing only the spelling of an AutoMorph column, recorded under",
+    "'amendments' with the date, then recommitted. Any other change is a new registration with a new date,",
+    "and any result opened before it is reported as exploratory.",
+    "Column names follow AutoMorph's csv_merge.py: zone B and zone C measurements carry the suffixes",
+    "_zone_b / _zone_c; whole-image metrics (Fractal_dimension) are unsuffixed."
+  ],
+  "status": "final",
+  "dated": "2026-12-09",
+  "author": "Nathan Ye",
+  "amendments": [],
+  "already_seen": [
+    "No AutoMorph measurement has been run on BRSET or mBRSET.",
+    "Retinal age gap, mBRSET (REPORT.md section 5, branch disease/retinal-age): differences on held-out phone patients were already reported for systemic hypertension (+0.48 to +0.77 y, q 0.09 to 0.17), neuropathy, nephropathy, smoking and myocardial infarction (null). No mBRSET age-gap test is registered here for that reason.",
+    "Retinal age gap, BRSET: no comorbidity from the free-text field has been compared with the gap in any reported result; only diabetes, insulin, DR grade and the ophthalmic flags were (same report).",
+    "Photo-level models (REPORT.md section 11, branch disease/systemic-oculomics): the CNN and the frozen RETFound probe add little or nothing beyond the covariates for these conditions (BRSET Canon hypertension: matched pairs about 55 %). They used no vessel measurement and no age gap.",
+    "Case counts used to choose the tests. BRSET Canon CR, 4,117 patients with age, sex and diabetes, before AutoMorph quality filtering: hypertension 1,725; diabetes 1,322; hypothyroidism 148; cardiovascular event 132; dyslipidemia 115; heart disease 110; autoimmune 80; brain, any 62; stroke 25; myocardial infarction 24; neurodegenerative 23; kidney 15; Alzheimer's 8. mBRSET, 1,280 patients, all diabetic: hypertension 914; myocardial infarction 98; neuropathy 55; nephropathy 46."
+  ],
+  "not_registered": [
+    "BRSET cm_neurodegenerative as a vessel test: 23 patients, 15 of them with Parkinson's disease, multiple sclerosis or neuromyelitis optica rather than Alzheimer's disease (8 patients), while the evidence is for lower arteriolar and venular fractal dimension in Alzheimer's disease (Cheung CY et al., Alzheimers Dement 2014;10:135-42, PMID 24439169). It is covered only through cm_brain_any in the age-gap analysis.",
+    "mBRSET myocardial infarction: no study found a per-SD vessel-caliber association with myocardial infarction in people with diabetes. McGeechan et al. 2009 (below) found no coronary association in diabetics; in UK Biobank (Wong YL et al., BMJ Open 2024;14:e079311, PMID 38514140) CRAE per SD was not associated with myocardial infarction.",
+    "mBRSET neuropathy: no published primary vessel feature chosen.",
+    "Age-gap conditions with fewer than 60 Canon patients (myocardial infarction 24, stroke 25, neurodegenerative 23, kidney 15, Alzheimer's 8): too few cases for a logistic model with four predictors. Myocardial infarction is inside cm_heart_disease; stroke, neurodegenerative disease and Alzheimer's are inside cm_brain_any. cm_cardiovascular_event is cm_heart_disease plus stroke, so it would repeat that test; cm_autoimmune has no prior evidence for an age-gap direction.",
+    "AI-READI: to be registered separately, before its data are opened, once the camera and the measured-label columns are known."
+  ],
+  "quality": "AutoMorph M1 rule: reject = Prediction 2, or Prediction 1 with softmax_bad >= 0.25 (Prediction 0 good, 1 usable, 2 bad; AutoMorph's own merge_quality_assessment.py rule); rejected images dropped, then the patient's remaining eyes averaged",
+  "effect": "odds ratio per standard deviation of the exposure (standardised within dataset and camera), from logistic regression with the covariates below; two-sided Wald p, with the expected direction reported beside it",
+  "alpha": 0.05,
+  "datasets": {
+    "brset": {
+      "camera": "Canon CR",
+      "covariates": ["age", "sex", "diabetes"],
+      "negative_control": "cm_hypothyroidism",
+      "negative_control_note": "Hypothyroidism is a chart diagnosis, mostly treated, with no published association with venular caliber or fractal dimension. It is not a perfect null for CRAE: in two cohorts higher TSH went with slightly narrower arterioles (Rotterdam, Fani L et al., J Clin Endocrinol Metab 2022;107:e1293-e1302, PMID 34634119: -0.92 um per log-unit TSH, about 0.05 SD; SHIP-TREND, Ittermann T et al., Thyroid 2014;24:1473-8, PMID 25156414: lower AVR with higher TSH). With 148 patients the control can detect only effects of roughly OR 1.25 per SD, about the size of the expected hypertension effect, so a control effect that large flags confounding; a TSH-sized effect would not show.",
+      "diseases": {
+        "cm_hypertension": {
+          "feature": "CRAE_Knudtson_zone_b",
+          "direction": "lower",
+          "source": "Ding J et al., J Hypertens 2014;32:207-15, PMID 24322199, PMC4120649 (individual-participant meta-analysis of 6 cohorts, 10,229 people free of hypertension, diabetes and cardiovascular disease): narrower CRAE, OR 1.29 per 20 um (about 1 SD) for incident hypertension, adjusted for CRVE and baseline blood pressure; weaker with age (OR 1.44 under 60, 0.99 at 70+). Ikram MK et al., Hypertension 2006;47:189-94, PMID 16380526 (Rotterdam, 1,900 people 55+): narrower arterioles, OR 1.38 per SD. Both are incident studies; BRSET hypertension is prevalent and mostly treated."
+        },
+        "cm_heart_disease": {
+          "feature": "CRVE_Knudtson_zone_b",
+          "direction": "higher",
+          "source": "McGeechan K et al., Ann Intern Med 2009;151:404-13, PMID 19755365, PMC2887687 (individual-participant meta-analysis of 6 cohorts, 22,159 people, 2,219 coronary events): wider CRVE, HR 1.16 per 20 um in women, 1.02 in men (interaction p 0.03), and no association in people with diabetes. Expected weak here: the effect was confined to women, and a third of Canon patients are diabetic."
+        }
+      },
+      "age_gap": {
+        "exposure": "gap_corrected",
+        "direction": "higher",
+        "rationale": "An older-looking retina is the hypothesis for every condition. The list keeps the conditions with at least 60 Canon patients that do not repeat one another (see not_registered).",
+        "conditions": ["cm_hypertension", "cm_heart_disease", "cm_dyslipidemia", "cm_brain_any"]
+      }
+    },
+    "mbrset": {
+      "camera": null,
+      "covariates": ["age", "sex"],
+      "negative_control": null,
+      "diseases": {
+        "hypertension": {
+          "feature": "CRAE_Knudtson_zone_b",
+          "direction": "lower",
+          "source": "As BRSET cm_hypertension (Ding et al. 2014; Ikram et al. 2006). Every mBRSET patient is diabetic, a group Ding et al. excluded."
+        },
+        "nephropathy": {
+          "feature": "CRVE_Knudtson_zone_b",
+          "direction": "higher",
+          "source": "Wider venules with nephropathy in people with diabetes, the most consistent direction across studies: Wisconsin Epidemiologic Study of Diabetic Retinopathy, older-onset (type 2) cohort, Klein R et al., Ophthalmology 2007;114:1884-92, PMID 17540447, and type 1 cohort, Wong TY et al., Diabetes 2004;53:179-84, PMID 14693713; diabetic subgroup of Yip W et al., Sci Rep 2017;7:9374, PMID 28839244 (HR 1.47 per SD, not significant after HbA1c and diabetes duration). CRAE and fractal dimension point different ways in different studies (Sng CC et al., Nephrol Dial Transplant 2010, found a U-shape for fractal dimension), so neither is the primary."
+        }
+      }
+    }
+  }
+}

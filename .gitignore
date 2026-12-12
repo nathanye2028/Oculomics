@@ -17,6 +17,11 @@ exp_ceiling*/
 exp_kd*/
 exp_precision/
 exp_xfer*/
+# every sweep output dir (exp_systemic, exp_ophthalmic, exp_glaucoma, ...). A comment must
+# sit on its own line: after a pattern, git reads it as part of the pattern.
+exp_*/
+features/
+slurm_logs/
 results/
 deploy/
 runs/
@@ -40,3 +45,12 @@ data/
 *.zip
 *.tar
 *.tar.gz
+
+# Swift package build products (app/RetinaReachKit)
+.build/
+.swiftpm/
+
+# Never commit dataset photographs, per-image data or personal documents (history rewrite, 12 December 2026)
+fundus_samples/
+exp_retinal_age_v5/explain/
+Claude outputs/
