@@ -3193,8 +3193,8 @@ and the single phone fold are in `exp_atlas/sequential*/sequential.txt` on the b
   against 95 %, DDR 41 % against 66 %, the phone 52 % against 85 %. Two looks (400/800) sit in between (Nikon
   89 % after 625 patients, the phone 66 % after 695). The choice is grading against the chance of
   certification, and it is the site's to make before grading.
-- **Default plan: 400/800 (the author's choice, 11 December 2026).** Against a fixed 800 it halves the false
-  certifications judged exactly (Nikon 0.031 against 0.057, the phone 0.052 against 0.085) and grades
+- **Default plan: 400/800 (the author's choice, 11 December 2026).** Against a fixed 800 it cuts the false
+  certifications judged exactly by 39-56 % (Nikon 0.031 against 0.057, the phone 0.052 against 0.085) and grades
   625-710 patients on average on the cameras that need the second look, at the price of some certifications
   (Nikon 89 % against 95 %, the phone 66 % against 85 %). `site_calibrate.py` uses it unless told otherwise:
   `--look 1` after 400 graded patients, `--look 2` after 800; `--plan none` makes a single decision.
