@@ -411,6 +411,9 @@ Reading:
    does narrow it (for example training on many cameras at once, idea 3 below) is worth more than one
    that adds AUROC. Test-time augmentation is the cheapest consistent ranking gain found tonight, if the
    phone can afford four forward passes (the Medium model has not been timed on a phone, REPORT.md:2121).
+   *Update, 11 December late evening (REPORT §10.21, "Does a better ranking buy certifications?"):* under
+   the site protocol these changes matter a lot. With the default plan, the ensemble plus flips certified
+   88 % of whole-cohort phone sites against 63 % for one model, and DDR 82 % against 50 %.
 4. **Give the device its own quality gate:** train the existing `quality` target on BRSET and mBRSET
    quality labels and check it per camera. *Update, 11 December evening (REPORT §10.21):* without any gate, specificity falls only
    0.008 on the phone and 0.021 on Nikon, so a gate is worth at most about 0.02 specificity here; its

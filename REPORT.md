@@ -3279,5 +3279,42 @@ seed ensemble (the mean of five models' photo scores, 5 forward passes per photo
 per fold for the ensemble). Sites are drawn with replacement and judged on the whole pool, 1,000 draws per
 pool, and draw i of every pool of a dataset picks the same patients, so the devices are compared on the
 same simulated sites (seed 20261217). Reported, not judged: certification, certified-and-failing,
-specificity and sensitivity at the certified cutoff, patients graded, AUROC and oracle specificity. Results
-to follow.
+specificity and sensitivity at the certified cutoff, patients graded, AUROC and oracle specificity.
+
+*Result* (job 5220307; mean over pools; certified-and-failing 0.024-0.059 for every device on every dataset):
+
+| site | device (forward passes) | AUROC | oracle specificity | certified (range over pools) | patients graded | specificity at the certified cutoff |
+|---|---|---|---|---|---|---|
+| phone, whole cohort | one model (1) | 0.946 | 0.925 | 0.630 (0.547-0.718) | 671 | 0.888 |
+| | seed ensemble (5) | 0.954 | 0.939 | 0.706 (one pool) | 654 | 0.895 |
+| | test-time flips (4) | 0.950 | 0.928 | 0.768 (0.665-0.872) | 637 | 0.886 |
+| | both (20) | 0.955 | 0.937 | 0.876 (one pool) | 599 | 0.891 |
+| DDR | one model | 0.938 | 0.894 | 0.501 (0.161-0.827) | 705 | 0.871 |
+| | seed ensemble | 0.945 | 0.913 | 0.764 (0.685-0.843) | 640 | 0.880 |
+| | test-time flips | 0.941 | 0.902 | 0.633 (0.224-0.919) | 675 | 0.875 |
+| | both | 0.946 | 0.915 | 0.816 (0.750-0.892) | 621 | 0.883 |
+| Nikon | one model | 0.978 | 0.990 | 0.875 (0.770-0.973) | 616 | 0.936 |
+| | seed ensemble | 0.980 | 0.992 | 0.900 (0.883-0.949) | 606 | 0.943 |
+| | both | 0.980 | 0.993 | 0.901 (0.875-0.933) | 605 | 0.943 |
+| APTOS | every device | 0.963-0.964 | 0.924-0.926 | 0.999-1.000 | 410-413 | 0.909-0.911 |
+
+- **Yes: with the cutoff set at the site, small ranking gains become large certification gains.** On the
+  phone, AUROC rose by 0.009 and certification from 63 % to 88 % of sites, with fewer patients graded (599
+  against 671) and no rise in false certifications (0.030 against 0.040). On DDR, 50 % to 82 %. Where the
+  camera has room (APTOS, and mostly Nikon) there is little left to gain. The reason is the margin: a site is
+  certified when specificity at the guaranteed cutoff clears 0.825 with confidence, and on the phone and DDR
+  that cutoff sits close to the bar, so a little more specificity moves many sites across it.
+- **One model's certification is a lottery over its training seed.** The five seeds of one recipe certified
+  between 55 % and 72 % of phone sites, and between 16 % and 83 % of DDR sites. The ensemble removes most of
+  that: on DDR every fold's ensemble beat the mean of its five models (0.69-0.84 against 0.42-0.61), and in
+  three of five folds it beat the best of them. On the phone, the ensemble with test-time flips tied the best
+  single seed with flips.
+- **The cost is compute on the phone:** 5, 4 or 20 forward passes per photo. This DR model has not been
+  exported or timed (§10.17.1), but the same architecture at 512 px ran in 2.1 ms on the phone's neural engine
+  in the retinal-age track; if it times alike, 20 passes would take about 40 ms a photo.
+- Limits: one pool for each phone ensemble (one cohort, five folds); development data, every number from
+  patients the models never trained on but which have been looked at before; the flips were the training
+  augmentation's, with cutoffs set from the sample as always.
+- This reverses the cross-camera report's reading of these changes (its §3.6), which judged them by the
+  shipped cutoff: they did not move the operating point. Under the site protocol they are among the largest
+  levers found, and they cost no new data.

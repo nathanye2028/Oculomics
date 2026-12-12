@@ -42,6 +42,12 @@ Built and tested on synthetic data. A smoke run, two dress rehearsals and a larg
   - grader labels against self-labels, and borderline against random patients.
 - Tests: `tests/test_deployment_stream.py` (12, new), `tests/test_cutoff_study.py` (3, new), `tests/test_audit_power.py` (2, new).
 
+## [Unreleased] — 2026-12-11 Under the site protocol, ensembles and test-time flips buy certifications  (branch `retinareach`; development)
+
+- `camera_atlas.py devices` (design fixed before it ran, 9f7e7ad; job 5220307; tests: camera_atlas 26): one model, its fold's seed ensemble, test-time flips, and both, each through the default plan (400/800), judged on the whole pool, the same simulated sites for every device. REPORT.md §10.21.
+- Result: phone certification 63 % (one model) -> 71 % (ensemble) -> 77 % (flips) -> 88 % (both), with fewer patients graded (671 -> 599) and certified-and-failing 0.03-0.04 throughout; DDR 50 % -> 82 %; Nikon 88 % -> 90 %; APTOS ~100 % for all. AUROC moved only 0.007-0.009.
+- One model's certification depends heavily on its training seed (phone 55-72 %, DDR 16-83 %); the ensemble removes most of that. This reverses the cross-camera report's §3.6 reading, which judged these changes by the shipped cutoff. The cost is 5-20 forward passes per photo; the DR model is not yet timed on a phone.
+
 ## [Unreleased] — 2026-12-11 Author's decisions: default site plan 400/800; the Messidor-2 look is run by the author  (branch `retinareach`)
 
 - `site_calibrate.py`: the default plan is now 400, 800 (`DEFAULT_PLAN`); `--look` is required unless `--plan none` (a single decision, the old behaviour). REPORT.md §10.21. Tests: 18.
